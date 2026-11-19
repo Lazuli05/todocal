@@ -1,0 +1,29 @@
+rules_version = '2';
+// Any signed-in user with a verified email (an emailed link or Google) may
+// read and write only their own users/<uid>/ subtree. Everything else is
+// denied, so users never see each other's data.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isOwner(uid) {
+      return request.auth != null
+        && request.auth.uid == uid
+        && request.auth.token.email_verified == true;
+    }
+    match /users/{uid}/kv/{key} {
+      allow read, delete: if isOwner(uid);
+      allow create, update: if isOwner(uid)
+        && request.resource.data.keys().hasOnly(["v", "t"])
+        && request.resource.data.v is string;
+    }
+    match /users/{uid}/img/{id} {
+      allow read, delete: if isOwner(uid);
+      allow create: if isOwner(uid)
+        && request.resource.data.keys().hasOnly(["type", "data", "t"])
+        && request.resource.data.type.matches("image/(webp|png|jpeg|gif)")
+        && request.resource.data.data is string;
+    }
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

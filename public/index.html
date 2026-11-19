@@ -112,6 +112,8 @@
   #signin-email:focus { outline: 1px solid #3a5a8c; border-color: #3a5a8c; }
 
   #signin-btn { align-self: flex-start; font-size: 11px; padding: 4px 12px; }
+  #google-btn { align-self: stretch; font-size: 13px; padding: 8px 12px; }
+  .signin-or { opacity: 0.4; text-align: center; font-size: 11px; }
 
   #signin-msg { min-height: 1.5em; opacity: 0.8; }
   #signin-msg.error { color: #d98c8c; opacity: 1; }
@@ -292,6 +294,15 @@
   .rt b,
   .rt strong {
     font-weight: 700;
+  }
+
+  /* Divider line (Ctrl+P): the full width of the box */
+  .rt hr {
+    width: 100%;
+    height: 0;
+    margin: 0.5em 0;
+    border: 0;
+    border-top: 1px solid #3a4048;
   }
 
   /* Checklists: a <ul class="checklist"> whose <li>s get a clickable box */
@@ -983,6 +994,8 @@
 <form id="signin" hidden>
   <div class="signin-box">
     <div class="signin-title">Todocal</div>
+    <button class="btn" id="google-btn" type="button">Sign in with Google</button>
+    <div class="signin-or">or</div>
     <label for="signin-email" id="signin-label">Sign in with your email. We'll send you a link.</label>
     <input id="signin-email" type="email" autocomplete="email" required placeholder="you@example.com">
     <button class="btn" id="signin-btn" type="submit">Email me a sign-in link</button>
@@ -1013,7 +1026,7 @@
         <button class="btn" onclick="importData()">Import</button>
         <button class="btn" onclick="exportData()">Export</button>
         <button class="btn" onclick="signOutNow()" title="Sign out on this device">Sign out</button>
-        <span class="kbd-hint">Ctrl+D: Toggle ✅</span>
+        <span class="kbd-hint">Ctrl+D: Toggle ✅, Ctrl+P: Divider</span>
       </span>
     </div>
     <div
@@ -1208,14 +1221,14 @@ const Store = (() => {
       }, (e) => {
         clearTimeout(slow);
         if (!started && e.code === "permission-denied") {
-          // Signed in, but not as the owner
+          // Signed in, but the account isn't allowed in (e.g. an unverified email)
           loadingEl.innerHTML = "";
           const box = document.createElement("div");
           box.className = "signin-box";
-          box.textContent = "This email doesn't have access to these notes.";
+          box.textContent = "This account can't open Todocal.";
           const out = document.createElement("button");
           out.className = "btn";
-          out.textContent = "Use a different email";
+          out.textContent = "Use a different account";
           out.onclick = signOutNow;
           box.appendChild(out);
           loadingEl.appendChild(box);
@@ -1558,11 +1571,61 @@ function strikeLine(target, sel) {
     r.setStartBefore(line.start);
     r.setEndAfter(last);
   }
+
+  // The line's text, skipping nested lists (their items are lines of their own)
+  const texts = [];
+  const walker = document.createTreeWalker(r.commonAncestorContainer, NodeFilter.SHOW_TEXT);
+  for (let n; (n = walker.nextNode());) {
+    if (!r.intersectsNode(n) || !n.data.replace(/[]/g, "").trim()) continue;
+    const list = closestIn(n.parentNode, "UL", target);
+    if (list && line.block.contains(list) && list !== line.block) continue;
+    texts.push(n);
+  }
+
+  // Already struck through: take it off. (Chrome's own command only
+  // checks where the selection starts, so it kept striking again.)
+  const struck = texts.map((t) => struckAncestors(t, target));
+  if (texts.length && struck.every((a) => a.length)) {
+    const els = new Set(struck.flat());
+    const whole = [...els].every((el) => {
+      const er = document.createRange();
+      er.selectNode(el);
+      return r.compareBoundaryPoints(Range.START_TO_START, er) <= 0 &&
+        r.compareBoundaryPoints(Range.END_TO_END, er) >= 0;
+    });
+    if (whole) {
+      els.forEach((el) => {
+        if (/^(S|STRIKE|DEL)$/.test(el.tagName)) {
+          el.replaceWith(...el.childNodes);
+        } else {
+          el.style.textDecoration = "";
+          el.style.textDecorationLine = "";
+          if (!el.getAttribute("style")) el.removeAttribute("style");
+          if (el.tagName === "SPAN" && !el.attributes.length) el.replaceWith(...el.childNodes);
+        }
+      });
+      restoreMarkedSelection(target);
+      target.normalize();
+      target.dispatchEvent(new Event("input", { bubbles: true }));
+      return;
+    }
+  }
+
   sel.removeAllRanges();
   sel.addRange(r);
   document.execCommand("strikeThrough", false, null);
   restoreMarkedSelection(target);
   target.dispatchEvent(new Event("input", { bubbles: true }));
+}
+
+// The elements between a node and root that strike it through
+function struckAncestors(node, root) {
+  const out = [];
+  for (let n = node.parentNode; n && n !== root; n = n.parentNode) {
+    if (/^(S|STRIKE|DEL)$/.test(n.tagName) ||
+        /line-through/.test((n.style && (n.style.textDecorationLine || n.style.textDecoration)) || "")) out.push(n);
+  }
+  return out;
 }
 
 // Chrome's list command can drop the caret at the start of the line, so
@@ -1869,25 +1932,55 @@ document.getElementById("calendar-header").append(...calFmt.all);
 // calendar day, or a vision board text box).
 //   Ctrl+D toggles a check emoji on the current line
 //   Ctrl+B bold, Ctrl+E checklist, Ctrl+S strikethrough, Ctrl+F bullet list
+//   Ctrl+P inserts a divider line the width of the box
 // (Firefox would otherwise open its bookmarks sidebar on Ctrl+B)
 const SHORTCUT_FORMATS = { b: "bold", e: "checklist", s: "strikeThrough", f: "insertUnorderedList" };
 
 document.addEventListener("keydown", (e) => {
   if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey) return;
   const key = e.key.toLowerCase();
-  if (key !== "d" && !SHORTCUT_FORMATS[key]) return;
+  if (key !== "d" && key !== "p" && !SHORTCUT_FORMATS[key]) return;
   const ed = document.activeElement;
   if (!ed || !ed.isContentEditable) return;
   e.preventDefault();
   if (key === "d") {
     toggleCheckEmoji(ed);
+  } else if (key === "p") {
+    insertDivider(ed);
   } else {
     runFormat(ed, SHORTCUT_FORMATS[key], false);
     updateFmtState();
   }
 });
 
-const BLOCK_TAGS = /^(DIV|P|LI|UL|OL)$/;
+// Ctrl+P: a divider line on its own line at the caret, the full width of the box
+function insertDivider(root) {
+  const sel = window.getSelection();
+  if (!sel.rangeCount || !root.contains(sel.anchorNode)) return;
+  // Not inside a list item: the line would only span the indented item
+  if (closestIn(sel.anchorNode, "LI", root)) {
+    toast("Put the divider on a line outside the list.", true, 3000);
+    return;
+  }
+  document.execCommand("insertHorizontalRule", false, null);
+  // Chrome gives it id="null"
+  root.querySelectorAll('hr[id="null"]').forEach((h) => h.removeAttribute("id"));
+  // Keep somewhere to type after a divider added at the very end
+  const hr = [...root.querySelectorAll("hr")].find((h) => sel.rangeCount && sel.getRangeAt(0).comparePoint(h, 0) <= 0 && !h.nextSibling);
+  if (hr) {
+    const br = document.createElement("br");
+    hr.after(br);
+    const r = document.createRange();
+    r.setStartBefore(br);
+    r.collapse(true);
+    sel.removeAllRanges();
+    sel.addRange(r);
+  }
+  root.dispatchEvent(new Event("input", { bubbles: true }));
+  root.focus();
+}
+
+const BLOCK_TAGS = /^(DIV|P|LI|UL|OL|HR)$/;
 
 function isLineBreak(node) {
   return node.nodeType === 1 && (node.tagName === "BR" || BLOCK_TAGS.test(node.tagName));
@@ -2920,7 +3013,8 @@ Store.init().then(() => {
 import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.0/firebase-app.js";
 import {
   getAuth, onAuthStateChanged, sendSignInLinkToEmail, isSignInWithEmailLink,
-  signInWithEmailLink, signOut
+  signInWithEmailLink, signOut, GoogleAuthProvider, signInWithPopup, signInWithRedirect,
+  getRedirectResult
 } from "https://www.gstatic.com/firebasejs/11.6.0/firebase-auth.js";
 import {
   initializeFirestore, persistentLocalCache, persistentMultipleTabManager,
@@ -3015,6 +3109,35 @@ form.addEventListener("submit", async (e) => {
     btn.disabled = false;
   }
 });
+
+// Google sign-in: one click, and Firebase keeps this browser signed in
+// until you press Sign out
+const googleBtn = document.getElementById("google-btn");
+const google = new GoogleAuthProvider();
+google.setCustomParameters({ prompt: "select_account" });
+
+function googleError(e) {
+  googleBtn.disabled = false;
+  if (e.code === "auth/popup-closed-by-user" || e.code === "auth/cancelled-popup-request") { say(""); return; }
+  say(e.code === "auth/account-exists-with-different-credential"
+    ? "That email already signs in with an emailed link. Use the link once, then Google works too."
+    : "Couldn't sign in with Google (" + e.code + ").", true);
+}
+
+googleBtn.addEventListener("click", async () => {
+  googleBtn.disabled = true;
+  say("Signing in...");
+  try {
+    await signInWithPopup(auth, google);
+  } catch (e) {
+    if (e.code === "auth/popup-blocked" || e.code === "auth/operation-not-supported-in-this-environment") {
+      signInWithRedirect(auth, google).catch(googleError);
+    } else {
+      googleError(e);
+    }
+  }
+});
+getRedirectResult(auth).catch(googleError);
 
 let started = false;
 onAuthStateChanged(auth, (user) => {
