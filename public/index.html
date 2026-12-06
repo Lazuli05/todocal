@@ -458,6 +458,53 @@
     background: rgba(58, 90, 140, 0.05);
   }
 
+  /* Countdown tokens: atomic, not typeable, copy/paste/drag as one piece */
+  .cd {
+    padding: 0 6px;
+    border: 1px solid #3a5a8c;
+    border-radius: 9px;
+    background: rgba(58, 90, 140, 0.25);
+    color: #cfe0ff;
+    cursor: pointer;
+    white-space: nowrap;
+    -webkit-user-select: all;
+    user-select: all;
+  }
+
+  .cd.over { opacity: 0.55; }
+
+  /* Countdown pick mode: every calendar day lights up blue */
+  #calendar.pick-mode .day {
+    border-color: #4a8cff;
+    background: rgba(74, 140, 255, 0.18);
+    cursor: pointer;
+  }
+
+  #calendar.pick-mode .day:hover { background: rgba(74, 140, 255, 0.34); }
+  #calendar.pick-mode .day .rt { pointer-events: none; }
+
+  #cd-pop {
+    position: fixed;
+    z-index: 50;
+    background: #14171c;
+    border: 1px solid #2a2f35;
+    border-radius: 6px;
+    padding: 8px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11px;
+  }
+
+  #cd-pop input {
+    background: #0e1116;
+    color: #e6e6e6;
+    border: 1px solid #2a2f35;
+    border-radius: 3px;
+    font-family: inherit;
+    color-scheme: dark;
+  }
+
   .label {
     font-size: 11px;
     opacity: 0.6;
@@ -1505,6 +1552,16 @@ function wireRichText(el, onChange) {
   el.addEventListener("paste", (e) => {
     // Images are handled by the vision board paste listener; never paste outside HTML
     e.preventDefault();
+    // Copied countdowns come back as countdowns, not plain text
+    const html = e.clipboardData ? e.clipboardData.getData("text/html") : "";
+    if (html.indexOf("data-cd") !== -1) {
+      const out = countdownPasteHtml(html);
+      if (out) {
+        // The trailing space gives the caret somewhere to land after the token
+        document.execCommand("insertHTML", false, out + (/<\/span>$/.test(out) ? "&nbsp;" : ""));
+        return;
+      }
+    }
     const text = e.clipboardData ? e.clipboardData.getData("text/plain") : "";
     if (text) document.execCommand("insertText", false, text);
   });
@@ -2079,6 +2136,202 @@ function toggleCheckEmoji(root) {
   root.dispatchEvent(new Event("input", { bubbles: true }));
   root.focus();
 }
+
+// Countdowns. A countdown is a non-editable <span class="cd" data-cd data-date
+// ="YYYY-MM-DD" data-time="HH:MM" (optional)>; its text is regenerated every
+// second, so a saved copy never goes stale.
+const CD_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const CD_TIME_RE = /^\d{2}:\d{2}$/;
+const CD_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+function cdTarget(date, time) {
+  const [y, m, d] = date.split("-").map(Number);
+  const [hh, mm] = time ? time.split(":").map(Number) : [0, 0];
+  return new Date(y, m - 1, d, hh, mm, 0, 0);
+}
+
+function cdText(date, time) {
+  const target = cdTarget(date, time);
+  const now = new Date();
+  const label = CD_MONTHS[target.getMonth()] + " " + target.getDate() + (time ? " " + time : "");
+  const diff = target - now;
+  let rest;
+  if (diff <= 0) {
+    // A date-only countdown ends at midnight, so the day itself is "Today"
+    rest = !time && keyFor(now) === date ? "Today" : "Done";
+  } else {
+    const mins = Math.floor(diff / 60000);
+    const days = Math.floor(mins / 1440);
+    const hours = Math.floor((mins % 1440) / 60);
+    if (days >= 1) rest = days + "d " + hours + "h";
+    else if (hours >= 1) rest = hours + "h " + (mins % 60) + "m";
+    else rest = Math.max(1, mins) + "m";
+  }
+  return "⏳ " + label + " · " + rest;
+}
+
+function cdHtml(date, time) {
+  return '<span class="cd" data-cd="1" contenteditable="false" data-date="' + date + '"' +
+    (time ? ' data-time="' + time + '"' : "") + ">" + cdText(date, time) + "</span>";
+}
+
+function updateCountdowns() {
+  document.querySelectorAll(".cd").forEach((el) => {
+    const date = el.dataset.date;
+    const time = CD_TIME_RE.test(el.dataset.time || "") ? el.dataset.time : "";
+    if (!CD_DATE_RE.test(date || "")) return;
+    const t = cdText(date, time);
+    if (el.textContent !== t) el.textContent = t;
+    el.classList.toggle("over", t.endsWith("Done"));
+    el.contentEditable = "false";
+    // Always keep text after the token so you can type on the same line
+    const nx = el.nextSibling;
+    if (!nx || (nx.nodeType === 1 && nx.tagName !== "BR" && !nx.classList.contains("cd")) ) el.after(document.createTextNode(" "));
+    else if (nx.nodeType === 1 && nx.tagName === "BR") el.after(document.createTextNode(" "));
+    el.title = "Click to set a time of day";
+  });
+}
+setInterval(updateCountdowns, 1000);
+
+// Turns pasted clipboard HTML containing countdowns into safe HTML:
+// text and line breaks plus rebuilt countdown tokens, nothing else
+function countdownPasteHtml(html) {
+  const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const walk = (node) => {
+    let out = "";
+    node.childNodes.forEach((n) => {
+      if (n.nodeType === 3) {
+        out += esc(n.data.replace(/\s*\n\s*/g, " "));
+      } else if (n.nodeType === 1) {
+        if (n.hasAttribute("data-cd")) {
+          const date = n.getAttribute("data-date") || "";
+          const time = n.getAttribute("data-time") || "";
+          if (CD_DATE_RE.test(date)) out += cdHtml(date, CD_TIME_RE.test(time) ? time : "");
+        } else if (n.tagName === "BR") {
+          out += "<br>";
+        } else {
+          out += walk(n);
+          if (/^(DIV|P|LI|UL|OL)$/.test(n.tagName)) out += "<br>";
+        }
+      }
+    });
+    return out;
+  };
+  const doc = new DOMParser().parseFromString(html, "text/html");
+  return walk(doc.body).replace(/(<br>)+$/, "");
+}
+
+// A selection that touches any part of a countdown grows to cover all of it
+// before text is deleted or replaced, so a countdown never gets half-removed
+document.addEventListener("beforeinput", (e) => {
+  if (!/^(delete|insert)/.test(e.inputType)) return;
+  const sel = window.getSelection();
+  if (!sel.rangeCount || sel.isCollapsed) return;
+  const range = sel.getRangeAt(0);
+  const root = e.target.closest && e.target.closest(".rt");
+  if (!root) return;
+  root.querySelectorAll(".cd").forEach((cd) => {
+    if (!range.intersectsNode(cd)) return;
+    if (range.compareBoundaryPoints(Range.START_TO_START, rangeAround(cd)) > 0) range.setStartBefore(cd);
+    if (range.compareBoundaryPoints(Range.END_TO_END, rangeAround(cd)) < 0) range.setEndAfter(cd);
+  });
+  sel.removeAllRanges();
+  sel.addRange(range);
+});
+
+function rangeAround(el) {
+  const r = document.createRange();
+  r.selectNode(el);
+  return r;
+}
+
+// Pick mode: the header button lights up every day; the next click on a day
+// drops a countdown to it at the end of that day's notes
+const cdBtn = document.createElement("button");
+cdBtn.className = "btn";
+cdBtn.type = "button";
+cdBtn.textContent = "⏳";
+cdBtn.title = "Add a countdown: click this, then click a day";
+document.getElementById("calendar-header").append(cdBtn);
+
+function setPickMode(on) {
+  calendarEl.classList.toggle("pick-mode", on);
+  cdBtn.classList.toggle("on", on);
+}
+
+cdBtn.addEventListener("click", () => setPickMode(!calendarEl.classList.contains("pick-mode")));
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") { setPickMode(false); closeCdPop(); } });
+
+calendarEl.addEventListener("click", (e) => {
+  if (!calendarEl.classList.contains("pick-mode")) return;
+  const day = e.target.closest(".day");
+  const box = day && day.querySelector(".rt");
+  if (!box) return;
+  e.preventDefault();
+  setPickMode(false);
+  const date = box.dataset.key.slice(CALENDAR_KEY_PREFIX.length);
+  if (!CD_DATE_RE.test(date)) return;
+  const token = cdHtml(date, "");
+  if (box.textContent.trim() || box.querySelector(".cd")) box.insertAdjacentHTML("beforeend", "<div>" + token + " </div>");
+  else box.innerHTML = token + " ";
+  box.dispatchEvent(new Event("input", { bubbles: true }));
+});
+
+// Clicking a countdown opens a small editor for its time of day
+let cdPop = null;
+function closeCdPop() {
+  if (cdPop) cdPop.remove();
+  cdPop = null;
+}
+
+document.addEventListener("click", (e) => {
+  const cd = e.target.closest && e.target.closest(".cd");
+  if (cdPop && !cdPop.contains(e.target) && cd !== cdPop._cd) closeCdPop();
+  if (!cd || calendarEl.classList.contains("pick-mode")) return;
+  e.preventDefault();
+  closeCdPop();
+  cdPop = document.createElement("div");
+  cdPop.id = "cd-pop";
+  cdPop._cd = cd;
+  const input = document.createElement("input");
+  input.type = "time";
+  input.value = cd.dataset.time || "";
+  const owner = () => cd.closest(".rt");
+  const changed = () => {
+    updateCountdowns();
+    const o = owner();
+    if (o) o.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  input.addEventListener("change", () => {
+    if (CD_TIME_RE.test(input.value)) cd.dataset.time = input.value;
+    else cd.removeAttribute("data-time");
+    changed();
+  });
+  const mk = (text, fn) => {
+    const b = document.createElement("button");
+    b.className = "btn";
+    b.type = "button";
+    b.textContent = text;
+    b.addEventListener("click", fn);
+    return b;
+  };
+  const allDay = mk("All day", () => {
+    input.value = "";
+    cd.removeAttribute("data-time");
+    changed();
+  });
+  const remove = mk("Remove", () => {
+    const o = owner();
+    cd.remove();
+    closeCdPop();
+    if (o) o.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  cdPop.append(input, allDay, remove);
+  document.body.append(cdPop);
+  const r = cd.getBoundingClientRect();
+  cdPop.style.left = Math.max(4, Math.min(r.left, window.innerWidth - cdPop.offsetWidth - 4)) + "px";
+  cdPop.style.top = Math.min(r.bottom + 4, window.innerHeight - cdPop.offsetHeight - 4) + "px";
+});
 
 // Calendar Rendering
 function renderCalendar() {
