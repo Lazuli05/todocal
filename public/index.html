@@ -4,6 +4,15 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Todocal</title>
+<script>
+  // todocal.ca opens whichever version (old or new) was used last; an
+  // emailed sign-in link always finishes on the page it was sent from
+  try {
+    if (localStorage.getItem("todocal:version") === "new" && !/[?&]oobCode=/.test(location.search)) {
+      location.replace("/new/");
+    }
+  } catch (e) {}
+</script>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect x='1.5' y='2.5' width='13' height='12' rx='2' fill='none' stroke='%233a5a8c' stroke-width='1.5'/%3E%3Cpath d='M1.5 6h13' stroke='%233a5a8c' stroke-width='1.5'/%3E%3C/svg%3E">
 <style>
   :root {
@@ -55,6 +64,8 @@
   #sync.saving { background: #3a5a8c; }
   #sync.error { background: #d98c8c; }
   #sync.local { background: #8c7a3a; }
+
+  .btn.new-version { border-color: #8c7a3a; color: #c9a85a; }
 
   #loading {
     position: fixed;
@@ -1073,6 +1084,7 @@
         <button class="btn" onclick="importData()">Import</button>
         <button class="btn" onclick="exportData()">Export</button>
         <button class="btn" onclick="signOutNow()" title="Sign out on this device">Sign out</button>
+        <button class="btn new-version" onclick="switchToNewVersion()" title="Try the new version. It starts from a copy of these notes and saves separately, so nothing here changes.">New version</button>
         <span class="kbd-hint">Ctrl+D: Toggle ✅, Ctrl+P: Divider</span>
       </span>
     </div>
@@ -1391,6 +1403,13 @@ async function uploadImage(blob) {
     toast("Couldn't save the image (" + ((e && e.code) || "error") + "). Try again.", true);
     return null;
   }
+}
+
+// Switch to the new version (/new/), which keeps its own copy of the notes
+async function switchToNewVersion() {
+  if (!Store.isIdle()) await Store.flushAll();
+  try { localStorage.setItem("todocal:version", "new"); } catch (e) {}
+  location.href = "/new/";
 }
 
 async function signOutNow() {

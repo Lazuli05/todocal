@@ -9,11 +9,19 @@ service cloud.firestore {
         && request.auth.uid == uid
         && request.auth.token.email_verified == true;
     }
+    // kv: the old version's notes. kv2: the new version's (/new/), kept
+    // apart so trying the new version never changes the old one.
+    function validKv() {
+      return request.resource.data.keys().hasOnly(["v", "t"])
+        && request.resource.data.v is string;
+    }
     match /users/{uid}/kv/{key} {
       allow read, delete: if isOwner(uid);
-      allow create, update: if isOwner(uid)
-        && request.resource.data.keys().hasOnly(["v", "t"])
-        && request.resource.data.v is string;
+      allow create, update: if isOwner(uid) && validKv();
+    }
+    match /users/{uid}/kv2/{key} {
+      allow read, delete: if isOwner(uid);
+      allow create, update: if isOwner(uid) && validKv();
     }
     match /users/{uid}/img/{id} {
       allow read, delete: if isOwner(uid);
