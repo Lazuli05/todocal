@@ -1,0 +1,18 @@
+{
+  "dependencies": {
+    "@playwright/test": "^1.66.0",
+    "@tiptap/core": "^3.35.2",
+    "@tiptap/extension-list": "^3.35.2",
+    "@tiptap/extension-table": "^3.35.2",
+    "@tiptap/extension-text-align": "^3.35.2",
+    "@tiptap/extension-text-style": "^3.35.2",
+    "@tiptap/pm": "^3.35.2",
+    "@tiptap/starter-kit": "^3.35.2",
+    "esbuild": "^0.28.2",
+    "lucide": "^1.91.0"
+  },
+  "scripts": {
+    "build": "esbuild src/app.js --bundle --minify --legal-comments=external --outfile=public/new/js/app.js",
+    "test": "npm run build && playwright test"
+  }
+}

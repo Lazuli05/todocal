@@ -1,0 +1,3435 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Todocal</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect x='1.5' y='2.5' width='13' height='12' rx='2' fill='none' stroke='%233a5a8c' stroke-width='1.5'/%3E%3Cpath d='M1.5 6h13' stroke='%233a5a8c' stroke-width='1.5'/%3E%3C/svg%3E">
+<style>
+  :root {
+    color-scheme: dark;
+  }
+
+  html, body {
+    margin: 0;
+    height: 100%;
+    background: #0d0f12;
+    color: #e6e6e6;
+    font-family: 'SF Mono', 'Monaco', 'Inconsolata', 'Fira Code', monospace;
+    overflow: hidden;
+  }
+
+  /* SHELL + VERTICAL TABS */
+  #shell {
+    display: flex;
+    height: 100%;
+  }
+
+  #rail {
+    display: flex;
+    flex-direction: column;
+    flex-shrink: 0;
+    width: 32px;
+    border-right: 1px solid #1b1f25;
+  }
+
+  #tabs {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+  }
+
+  /* Save state: grey = saved, blue = saving, red = not saving */
+  #sync {
+    flex-shrink: 0;
+    width: 6px;
+    height: 6px;
+    margin: 10px auto;
+    border-radius: 50%;
+    background: #2a2f35;
+    transition: background 0.2s ease;
+  }
+
+  #sync.saving { background: #3a5a8c; }
+  #sync.error { background: #d98c8c; }
+  #sync.local { background: #8c7a3a; }
+
+  .btn.new-version { border-color: #8c7a3a; color: #c9a85a; }
+
+  #loading {
+    position: fixed;
+    inset: 0;
+    z-index: 20;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: #0d0f12;
+    font-size: 12px;
+    opacity: 0.6;
+  }
+
+  #loading[hidden] { display: none; }
+
+  #signin {
+    position: fixed;
+    inset: 0;
+    z-index: 25;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: #0d0f12;
+    padding: 16px;
+  }
+
+  #signin[hidden] { display: none; }
+
+  .signin-box {
+    width: min(340px, 100%);
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    font-size: 12px;
+    line-height: 1.5;
+  }
+
+  .signin-title {
+    font-size: 15px;
+    margin-bottom: 4px;
+  }
+
+  #signin-label { opacity: 0.6; }
+
+  #signin-email {
+    background: #12151a;
+    border: 1px solid #2a2f35;
+    border-radius: 3px;
+    padding: 7px 8px;
+    color: #e6e6e6;
+    font-family: inherit;
+    font-size: 13px;
+  }
+
+  #signin-email:focus { outline: 1px solid #3a5a8c; border-color: #3a5a8c; }
+
+  #signin-btn { align-self: flex-start; font-size: 11px; padding: 4px 12px; }
+  #google-btn { align-self: stretch; font-size: 13px; padding: 8px 12px; }
+  .signin-or { opacity: 0.4; text-align: center; font-size: 11px; }
+
+  #signin-msg { min-height: 1.5em; opacity: 0.8; }
+  #signin-msg.error { color: #d98c8c; opacity: 1; }
+
+  #toast {
+    position: fixed;
+    right: 16px;
+    bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+    z-index: 30;
+    max-width: min(420px, calc(100% - 32px));
+    padding: 8px 12px;
+    background: #12151a;
+    border: 1px solid #2a2f35;
+    border-radius: 6px;
+    font-size: 11px;
+    line-height: 1.5;
+  }
+
+  #toast.error { border-color: #d98c8c; color: #d98c8c; }
+
+  #confirm {
+    position: fixed;
+    inset: 0;
+    z-index: 40;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(0, 0, 0, 0.55);
+    padding: 16px;
+  }
+
+  #confirm[hidden] { display: none; }
+
+  .confirm-box {
+    max-width: 360px;
+    padding: 16px;
+    background: #12151a;
+    border: 1px solid #2a2f35;
+    border-radius: 6px;
+    font-size: 12px;
+    line-height: 1.5;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  .confirm-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+  }
+
+  .confirm-actions .btn { font-size: 11px; padding: 4px 12px; }
+
+  .btn.danger { border-color: #d98c8c; color: #d98c8c; }
+
+  .btn:focus-visible { outline: 1px solid #3a5a8c; outline-offset: 1px; }
+
+  .tab {
+    position: relative;
+    width: 100%;
+    box-sizing: border-box;
+    padding: 14px 0;
+    background: none;
+    border: none;
+    border-left: 2px solid transparent;
+    color: #e6e6e6;
+    font-family: inherit;
+    font-size: 11px;
+    line-height: 30px;
+    writing-mode: vertical-rl;
+    cursor: pointer;
+    opacity: 0.5;
+    transition: opacity 0.2s ease, background 0.2s ease;
+  }
+
+  .tab:hover {
+    opacity: 0.8;
+  }
+
+  .tab.active {
+    opacity: 1;
+    border-left-color: #3a5a8c;
+    background: rgba(58, 90, 140, 0.05);
+  }
+
+  .tab.drag-over {
+    background: rgba(58, 90, 140, 0.15);
+  }
+
+  .tab:focus-visible {
+    outline: 1px solid #3a5a8c;
+    outline-offset: -2px;
+  }
+
+  .tab-add {
+    width: 100%;
+    box-sizing: border-box;
+    padding: 8px 0;
+    background: none;
+    border: none;
+    color: #e6e6e6;
+    font-family: inherit;
+    font-size: 15px;
+    opacity: 0.35;
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+
+  .tab-add:hover {
+    opacity: 0.8;
+  }
+
+  .view {
+    display: none;
+    flex: 1;
+    min-width: 0;
+    height: 100%;
+    position: relative;
+  }
+
+  .view.active {
+    display: flex;
+  }
+
+  .vision-view {
+    flex-direction: column;
+  }
+
+  /* LEFT PANEL - NOTES */
+  #left {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    width: 55%;
+    min-width: 200px;
+  }
+
+  #header {
+    padding: 8px 16px;
+    font-size: 12px;
+    opacity: 0.5;
+    border-bottom: 1px solid #1b1f25;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+
+  .hdr-group {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  /* RICH TEXT (contenteditable replaces the old textareas) */
+  .rt {
+    outline: none;
+    color: #e6e6e6;
+    white-space: pre-wrap;
+    overflow-wrap: break-word;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: #1b1f25 transparent;
+  }
+
+  .rt:empty::before {
+    content: attr(data-placeholder);
+    color: #4a4a4a;
+    opacity: 0.6;
+    pointer-events: none;
+  }
+
+  .rt ul {
+    margin: 0;
+    padding-left: 1.3em;
+  }
+
+  .rt b,
+  .rt strong {
+    font-weight: 700;
+  }
+
+  /* Divider line (Ctrl+P): the full width of the box */
+  .rt hr {
+    width: 100%;
+    height: 0;
+    margin: 0.5em 0;
+    border: 0;
+    border-top: 1px solid #3a4048;
+  }
+
+  /* Checklists: a <ul class="checklist"> whose <li>s get a clickable box */
+  .rt ul.checklist {
+    list-style: none;
+    padding-left: 1.4em;
+  }
+
+  .rt ul.checklist > li {
+    position: relative;
+  }
+
+  .rt ul.checklist > li::before {
+    content: "";
+    position: absolute;
+    left: -1.3em;
+    top: calc((1lh - 0.85em) / 2);
+    width: 0.85em;
+    height: 0.85em;
+    box-sizing: border-box;
+    border: 1px solid #4a5a70;
+    border-radius: 2px;
+    cursor: pointer;
+  }
+
+  .rt ul.checklist > li.done::before {
+    background: #3a5a8c url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M2 5.2l2 2 4-4.4' fill='none' stroke='white' stroke-width='1.6'/%3E%3C/svg%3E") center / 100% no-repeat;
+    border-color: #3a5a8c;
+  }
+
+  .rt ul.checklist > li.done {
+    color: rgba(230, 230, 230, 0.45);
+    text-decoration: line-through;
+  }
+
+  .btn.on,
+  .fmt-btn.on {
+    border-color: #3a5a8c;
+    background: rgba(58, 90, 140, 0.25);
+  }
+
+  .btn-b {
+    font-weight: 700;
+  }
+
+  .btn-s {
+    text-decoration: line-through;
+  }
+
+  #main {
+    flex: 1;
+    min-height: 0;
+    padding: 16px;
+    background: #0d0f12;
+    font-size: 14px;
+    line-height: 1.5;
+  }
+
+  /* DIVIDER */
+  #divider {
+    width: 4px;
+    background: #1b1f25;
+    cursor: col-resize;
+    position: relative;
+    flex-shrink: 0;
+    transition: background 0.2s ease;
+  }
+
+  #divider:hover {
+    background: #3a5a8c;
+  }
+
+  #divider::before {
+    content: '';
+    position: absolute;
+    left: -4px;
+    right: -4px;
+    top: 0;
+    bottom: 0;
+  }
+
+  #divider.dragging {
+    background: #3a5a8c;
+  }
+
+  /* RIGHT PANEL - CALENDAR */
+  #right {
+    flex: 1;
+    min-width: 300px;
+    padding: 12px;
+    box-sizing: border-box;
+    height: 100%;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+
+  #calendar-header {
+    font-size: 12px;
+    opacity: 0.5;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 12px;
+    padding-bottom: 8px;
+    border-bottom: 1px solid #1b1f25;
+  }
+
+  #calendar {
+    flex: 1;
+    display: grid;
+    grid-template-columns: repeat(7, 1fr);
+    grid-auto-rows: minmax(90px, 1fr);
+    gap: 8px;
+    overflow-y: auto;
+    padding-right: 4px;
+  }
+
+  /* Custom scrollbar */
+  #calendar::-webkit-scrollbar {
+    width: 6px;
+  }
+
+  #calendar::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  #calendar::-webkit-scrollbar-thumb {
+    background: #1b1f25;
+    border-radius: 3px;
+  }
+
+  #calendar::-webkit-scrollbar-thumb:hover {
+    background: #2a2f35;
+  }
+
+  .day {
+    border: 1px solid #1b1f25;
+    border-radius: 6px;
+    padding: 8px;
+    display: flex;
+    flex-direction: column;
+    min-height: 90px;
+    transition: border-color 0.2s ease;
+  }
+
+  .day:hover {
+    border-color: #2a2f35;
+  }
+
+  .day.today {
+    border-color: #3a5a8c;
+    background: rgba(58, 90, 140, 0.05);
+  }
+
+  /* Countdown tokens: atomic, not typeable, copy/paste/drag as one piece */
+  .cd {
+    padding: 0 6px;
+    border: 1px solid #3a5a8c;
+    border-radius: 9px;
+    background: rgba(58, 90, 140, 0.25);
+    color: #cfe0ff;
+    cursor: pointer;
+    white-space: nowrap;
+    -webkit-user-select: all;
+    user-select: all;
+  }
+
+  .cd.over { opacity: 0.55; }
+
+  /* Countdown pick mode: every calendar day lights up blue */
+  #calendar.pick-mode .day {
+    border-color: #4a8cff;
+    background: rgba(74, 140, 255, 0.18);
+    cursor: pointer;
+  }
+
+  #calendar.pick-mode .day:hover { background: rgba(74, 140, 255, 0.34); }
+  #calendar.pick-mode .day .rt { pointer-events: none; }
+
+  #cd-pop {
+    position: fixed;
+    z-index: 50;
+    background: #14171c;
+    border: 1px solid #2a2f35;
+    border-radius: 6px;
+    padding: 8px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11px;
+  }
+
+  #cd-pop input {
+    background: #0e1116;
+    color: #e6e6e6;
+    border: 1px solid #2a2f35;
+    border-radius: 3px;
+    font-family: inherit;
+    color-scheme: dark;
+  }
+
+  .label {
+    font-size: 11px;
+    opacity: 0.6;
+    margin-bottom: 6px;
+    white-space: nowrap;
+  }
+
+  .day.today .label {
+    opacity: 0.8;
+    font-weight: 600;
+  }
+
+  .day .rt {
+    flex: 1;
+    min-height: 0;
+    font-size: 11px;
+    line-height: 1.3;
+  }
+
+  .day .rt:empty::before {
+    opacity: 0.4;
+  }
+
+  /* Save indicator - subtle flash */
+  .save-flash {
+    animation: saveFlash 0.3s ease;
+  }
+
+  @keyframes saveFlash {
+    from {
+      box-shadow: inset 0 0 0 0 rgba(120, 180, 255, 0.3);
+    }
+    to {
+      box-shadow: inset 0 0 30px 10px rgba(120, 180, 255, 0);
+    }
+  }
+
+  /* VISION BOARD */
+  .vb-header {
+    padding: 8px 16px;
+    font-size: 12px;
+    opacity: 0.5;
+    border-bottom: 1px solid #1b1f25;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .btn {
+    background: none;
+    border: 1px solid #2a2f35;
+    color: #e6e6e6;
+    font-family: inherit;
+    font-size: 10px;
+    padding: 2px 8px;
+    border-radius: 3px;
+    cursor: pointer;
+  }
+
+  .vb-hint {
+    font-size: 10px;
+    opacity: 0.8;
+  }
+
+  .vb-hint.error {
+    color: #d98c8c;
+    opacity: 1;
+  }
+
+  .vb-title-wrap {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+  }
+
+  .vb-title {
+    cursor: text;
+  }
+
+  .vb-title:hover {
+    opacity: 0.8;
+  }
+
+  .vb-title-input {
+    background: transparent;
+    border: none;
+    outline: 1px solid #3a5a8c;
+    border-radius: 2px;
+    padding: 0 2px;
+    color: #e6e6e6;
+    font-family: inherit;
+    font-size: 12px;
+  }
+
+  .vb-title-del {
+    flex-shrink: 0;
+    width: 15px;
+    height: 15px;
+    padding: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: none;
+    border: 1px solid #2a2f35;
+    border-radius: 3px;
+    color: #e6e6e6;
+    font-family: inherit;
+    font-size: 10px;
+    line-height: 1;
+    cursor: pointer;
+    opacity: 0.6;
+    transition: opacity 0.2s ease, border-color 0.2s ease, color 0.2s ease;
+  }
+
+  .vb-title-del:hover {
+    opacity: 1;
+    border-color: #d98c8c;
+    color: #d98c8c;
+  }
+
+  .vb-stage {
+    flex: 1;
+    position: relative;
+    overflow: hidden;
+  }
+
+  .vb-board {
+    position: absolute;
+    inset: 0;
+    overflow: auto;
+    scrollbar-width: thin;
+    scrollbar-color: #1b1f25 transparent;
+  }
+
+  .vb-board::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+
+  .vb-board::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  .vb-board::-webkit-scrollbar-thumb {
+    background: #1b1f25;
+    border-radius: 3px;
+  }
+
+  .vb-board::-webkit-scrollbar-thumb:hover {
+    background: #2a2f35;
+  }
+
+  .vb-board::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+
+  .vb-canvas {
+    position: relative;
+    width: 5000px;
+    height: 4000px;
+  }
+
+  .vb-empty {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 12px;
+    color: #4a4a4a;
+    opacity: 0.6;
+    pointer-events: none;
+    text-align: center;
+    padding: 16px;
+  }
+
+  .vb-empty.hidden {
+    display: none;
+  }
+
+  .vb-stage.dropping::after {
+    content: '';
+    position: absolute;
+    inset: 8px;
+    border: 1px dashed #3a5a8c;
+    border-radius: 6px;
+    pointer-events: none;
+  }
+
+  .item {
+    position: absolute;
+    box-sizing: border-box;
+    border: 1px solid #1b1f25;
+    border-radius: 6px;
+    overflow: hidden;
+    background: #0d0f12;
+    transition: border-color 0.2s ease;
+  }
+
+  .item:hover {
+    border-color: #2a2f35;
+  }
+
+  .item.selected {
+    border-color: #3a5a8c;
+  }
+
+  .item.image {
+    cursor: move;
+    touch-action: none;
+  }
+
+  .item.image img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    user-select: none;
+    -webkit-user-drag: none;
+    pointer-events: none;
+  }
+
+  .item.text {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .grip {
+    flex-shrink: 0;
+    height: 18px;
+    display: flex;
+    align-items: center;
+    padding: 0 4px;
+    background: #12151a;
+    border-bottom: 1px solid #1b1f25;
+    cursor: move;
+    touch-action: none;
+    overflow: hidden;
+  }
+
+  /* Per-box format buttons, living in the grip bar */
+  .fmt {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    opacity: 0;
+    transition: opacity 0.2s ease;
+  }
+
+  .item:hover .fmt,
+  .item.selected .fmt {
+    opacity: 1;
+  }
+
+  .fmt-btn {
+    height: 14px;
+    min-width: 16px;
+    padding: 0 3px;
+    background: none;
+    border: 1px solid #2a2f35;
+    border-radius: 2px;
+    color: #e6e6e6;
+    font-family: inherit;
+    font-size: 10px;
+    line-height: 1;
+    cursor: pointer;
+  }
+
+  .fmt-btn:hover {
+    border-color: #3a5a8c;
+  }
+
+  .fmt-size {
+    min-width: 18px;
+    text-align: center;
+    font-size: 9px;
+    opacity: 0.5;
+    cursor: move;
+  }
+
+  .fmt-sep {
+    width: 4px;
+  }
+
+  .item.text .rt {
+    flex: 1;
+    min-height: 0;
+    padding: 8px;
+    line-height: 1.5;
+  }
+
+  .del {
+    position: absolute;
+    top: 1px;
+    right: 2px;
+    width: 16px;
+    height: 16px;
+    padding: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(13, 15, 18, 0.85);
+    border: 1px solid #2a2f35;
+    border-radius: 3px;
+    color: #e6e6e6;
+    font-family: inherit;
+    font-size: 11px;
+    line-height: 1;
+    cursor: pointer;
+    opacity: 0;
+    transition: opacity 0.2s ease, border-color 0.2s ease, color 0.2s ease;
+  }
+
+  .item:hover .del,
+  .item.selected .del {
+    opacity: 1;
+  }
+
+  .del:hover {
+    border-color: #d98c8c;
+    color: #d98c8c;
+  }
+
+  /* Resize handles: 4 edge strips + 4 corners */
+  .handle {
+    position: absolute;
+    z-index: 2;
+    touch-action: none;
+    transition: background 0.2s ease;
+  }
+
+  .handle:hover {
+    background: rgba(58, 90, 140, 0.35);
+  }
+
+  .handle[data-dir="n"] { top: 0; left: 10px; right: 10px; height: 5px; cursor: ns-resize; }
+  .handle[data-dir="s"] { bottom: 0; left: 10px; right: 14px; height: 5px; cursor: ns-resize; }
+  .handle[data-dir="e"] { right: 0; top: 20px; bottom: 14px; width: 5px; cursor: ew-resize; }
+  .handle[data-dir="w"] { left: 0; top: 10px; bottom: 10px; width: 5px; cursor: ew-resize; }
+  .handle[data-dir="nw"] { top: 0; left: 0; width: 10px; height: 10px; cursor: nwse-resize; }
+  .handle[data-dir="ne"] { top: 0; right: 20px; width: 10px; height: 10px; cursor: nesw-resize; }
+  .handle[data-dir="sw"] { bottom: 0; left: 0; width: 10px; height: 10px; cursor: nesw-resize; }
+
+  .handle[data-dir="se"] {
+    right: 0;
+    bottom: 0;
+    width: 14px;
+    height: 14px;
+    cursor: nwse-resize;
+    background: linear-gradient(135deg, transparent 50%, #3a5a8c 50%);
+    opacity: 0;
+    transition: opacity 0.2s ease;
+  }
+
+  .item:hover .handle[data-dir="se"],
+  .item.selected .handle[data-dir="se"] {
+    opacity: 1;
+  }
+
+  /* Responsive adjustments */
+  /* Keyboard-only hints: hidden where there's no keyboard to use them */
+  .kbd-hint {
+    font-size: 10px;
+    opacity: 0.4;
+  }
+
+  .vb-header-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+
+  /* PHONES AND TABLETS: the planner scrolls as one page (notes, then the
+     days as a list), headers wrap, controls get finger-sized */
+  @media (max-width: 900px) {
+    #app.view.active {
+      flex-direction: column;
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
+    }
+
+    #left {
+      width: 100% !important;
+      height: auto;
+      min-width: unset;
+      flex-shrink: 0;
+    }
+
+    #header,
+    #calendar-header,
+    .vb-header {
+      flex-wrap: wrap;
+      row-gap: 8px;
+      opacity: 1;
+      padding: 10px 12px;
+    }
+
+    #header > .hdr-group,
+    #calendar-header,
+    .vb-header > * {
+      opacity: 0.75;
+    }
+
+    #main {
+      flex: none;
+      min-height: 28vh;
+      padding: 12px;
+      overflow: visible;
+    }
+
+    #divider {
+      display: none;
+    }
+
+    #right {
+      height: auto;
+      min-width: unset;
+      overflow: visible;
+      flex-shrink: 0;
+      padding: 0 12px 24px;
+      border-top: 1px solid #1b1f25;
+    }
+
+    #calendar-header {
+      padding: 10px 0;
+      margin-bottom: 10px;
+    }
+
+    #calendar {
+      flex: none;
+      overflow: visible;
+      padding-right: 0;
+      grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
+      grid-auto-rows: auto;
+      gap: 6px;
+    }
+
+    /* One day per row: date on the left, notes on the right */
+    .day {
+      flex-direction: row;
+      align-items: flex-start;
+      gap: 10px;
+      min-height: 48px;
+      padding: 10px;
+    }
+
+    .label {
+      flex: 0 0 7.8em;
+      margin-bottom: 0;
+      white-space: normal;
+      line-height: 1.6;
+    }
+
+    .day .rt {
+      align-self: stretch;
+      min-height: 1.5em;
+    }
+
+    .btn {
+      font-size: 12px;
+      padding: 6px 10px;
+      min-height: 30px;
+    }
+
+    .vb-title-del {
+      width: 26px;
+      height: 26px;
+      font-size: 12px;
+    }
+
+    .tab {
+      font-size: 12px;
+    }
+
+    .vb-title {
+      font-size: 13px;
+    }
+  }
+
+  /* Touch screens: 16px text in anything editable stops iPhones zooming in
+     on tap; keyboard hints go away; board item controls stay visible */
+  @media (pointer: coarse) {
+    #main,
+    .day .rt,
+    .item.text .rt,
+    #signin-email,
+    .vb-title-input {
+      font-size: 16px !important;
+    }
+
+    .kbd-hint,
+    .vb-hint:not(.error) {
+      display: none;
+    }
+
+    .vb-hint.error {
+      flex-basis: 100%;
+    }
+
+    .item .fmt,
+    .item .del,
+    .item .handle[data-dir="se"] {
+      opacity: 1;
+    }
+
+    .fmt-btn {
+      height: 22px;
+      min-width: 24px;
+      font-size: 12px;
+    }
+
+    .grip {
+      height: 28px;
+    }
+
+    .del {
+      width: 24px;
+      height: 24px;
+      font-size: 13px;
+    }
+
+    .handle[data-dir="se"] {
+      width: 22px;
+      height: 22px;
+    }
+  }
+</style>
+</head>
+<body>
+<div id="loading">Loading your notes...</div>
+<form id="signin" hidden>
+  <div class="signin-box">
+    <div class="signin-title">Todocal</div>
+    <button class="btn" id="google-btn" type="button">Sign in with Google</button>
+    <div class="signin-or">or</div>
+    <label for="signin-email" id="signin-label">Sign in with your email. We'll send you a link.</label>
+    <input id="signin-email" type="email" autocomplete="email" required placeholder="you@example.com">
+    <button class="btn" id="signin-btn" type="submit">Email me a sign-in link</button>
+    <div id="signin-msg" role="status"></div>
+  </div>
+</form>
+<div id="toast" role="status" hidden></div>
+<div id="confirm" hidden>
+  <div class="confirm-box" role="dialog" aria-modal="true" aria-labelledby="confirm-msg">
+    <div id="confirm-msg"></div>
+    <div class="confirm-actions">
+      <button class="btn" id="confirm-cancel">Cancel</button>
+      <button class="btn danger" id="confirm-ok">Delete</button>
+    </div>
+  </div>
+</div>
+<div id="shell">
+<div id="rail">
+<nav id="tabs" role="tablist" aria-orientation="vertical"></nav>
+<div id="sync" title="Loading"></div>
+</div>
+
+<div id="app" class="view">
+  <div id="left">
+    <div id="header">
+      <span class="hdr-group" id="notes-fmt"><span>Notes</span></span>
+      <span class="hdr-group">
+        <button class="btn" onclick="importData()">Import</button>
+        <button class="btn" onclick="exportData()">Export</button>
+        <button class="btn" onclick="signOutNow()" title="Sign out on this device">Sign out</button>
+        <button class="btn new-version" onclick="switchToNewVersion()" title="Try the new version. It starts from a copy of these notes and saves separately, so nothing here changes.">New version</button>
+        <span class="kbd-hint">Ctrl+D: Toggle ✅, Ctrl+P: Divider</span>
+      </span>
+    </div>
+    <div
+      id="main"
+      class="rt"
+      contenteditable="true"
+      spellcheck="false"
+      data-placeholder="Start typing your notes here..."></div>
+  </div>
+
+  <div id="divider"></div>
+
+  <div id="right">
+    <div id="calendar-header"><span>Calendar</span></div>
+    <div id="calendar"></div>
+  </div>
+</div>
+</div>
+
+<script>
+// Storage. Notes, calendar days, tabs and boards are saved in Firestore
+// (users/<uid>/kv/<key>, body {v: string, t}), so they follow you to any
+// device and other devices' edits arrive live. Per-device settings (divider
+// width, last open tab) stay in this browser. Firebase itself is set up by
+// the module script at the end of the page, which resolves window.fbReady.
+const V2 = "v2:";
+
+const Local = {
+  get(k) {
+    try { return localStorage.getItem("todocal:" + k); } catch (e) { return null; }
+  },
+  set(k, v) {
+    try { localStorage.setItem("todocal:" + k, v); } catch (e) {}
+  },
+  remove(k) {
+    try { localStorage.removeItem("todocal:" + k); } catch (e) {}
+  }
+};
+
+const syncEl = document.getElementById("sync");
+const toastEl = document.getElementById("toast");
+let toastTimer;
+
+function toast(msg, isError, ms) {
+  clearTimeout(toastTimer);
+  toastEl.textContent = msg;
+  toastEl.classList.toggle("error", !!isError);
+  toastEl.hidden = false;
+  if (ms !== 0) toastTimer = setTimeout(() => { toastEl.hidden = true; }, ms || 6000);
+}
+
+// The Firebase module script runs after these classic scripts; it calls
+// fbResolve({db, uid, auth, api}) once signed in
+let fbResolve;
+window.fbReady = new Promise((r) => { fbResolve = r; });
+window.fbResolve = (v) => fbResolve(v);
+
+const Store = (() => {
+  const mem = new Map();        // key -> string value
+  const timers = new Map();     // key -> pending write timer
+  const inflight = new Set();   // keys being written right now
+  const dirty = new Set();      // keys changed again while being written
+  const failed = new Set();     // keys whose last write failed (retried)
+  const listeners = new Set();  // fn(key) for changes from other devices
+  const WRITE_DELAY = 1000;
+  let fb = null;                // {db, uid, api} from the module script
+  let lastError = "";
+
+  function setStatus() {
+    if (lastError) {
+      syncEl.className = "error";
+      syncEl.title = lastError;
+    } else if (timers.size || inflight.size) {
+      syncEl.className = "saving";
+      syncEl.title = navigator.onLine ? "Saving..." : "Offline: changes will save when you reconnect";
+    } else {
+      syncEl.className = "";
+      syncEl.title = "All changes saved";
+    }
+  }
+
+  function isBusy(k) {
+    return timers.has(k) || inflight.has(k) || failed.has(k);
+  }
+
+  function ref(k) {
+    return fb.api.doc(fb.db, "users", fb.uid, "kv", k);
+  }
+
+  function explain(e, k) {
+    const code = e && e.code;
+    if (code === "invalid-argument") {
+      return k.startsWith(V2 + "vision")
+        ? "This board is too big to save (over 1 MB). Delete some text boxes."
+        : "This note is too big to save (over 1 MB). Split it up.";
+    }
+    if (code === "permission-denied" || code === "unauthenticated") {
+      return "You're signed out, so changes aren't saving. Reload the page to sign in (unsaved edits stay in this tab until then).";
+    }
+    if (code === "resource-exhausted") return "Today's free save limit is used up. Changes will save again tomorrow; keep this tab open.";
+    return "Changes couldn't be saved (" + (code || "error") + "). Retrying on your next edit.";
+  }
+
+  async function flush(k) {
+    clearTimeout(timers.get(k));
+    timers.delete(k);
+    if (inflight.has(k)) {
+      dirty.add(k);
+      return;
+    }
+    inflight.add(k);
+    setStatus();
+    try {
+      const { setDoc, deleteDoc, serverTimestamp } = fb.api;
+      if (mem.has(k)) await setDoc(ref(k), { v: mem.get(k), t: serverTimestamp() });
+      else await deleteDoc(ref(k));
+      failed.delete(k);
+      if (lastError && !failed.size) {
+        lastError = "";
+        toastEl.hidden = true;
+      }
+    } catch (e) {
+      failed.add(k);
+      lastError = explain(e, k);
+      toast(lastError, true, 0);
+    } finally {
+      inflight.delete(k);
+      if (dirty.delete(k)) flush(k);
+      setStatus();
+    }
+  }
+
+  function schedule(k) {
+    clearTimeout(timers.get(k));
+    timers.set(k, setTimeout(() => flush(k), WRITE_DELAY));
+    setStatus();
+  }
+
+  function flushAll() {
+    return Promise.all([...new Set([...timers.keys(), ...failed])].map(flush));
+  }
+
+  // Resolves once signed in and the saved data has loaded
+  async function init() {
+    fb = await window.fbReady;
+    const { collection, onSnapshot } = fb.api;
+    const loadingEl = document.getElementById("loading");
+    await new Promise((resolve) => {
+      let started = false;
+      let cached = null; // this browser's saved copy, used only when offline
+      const start = (snap) => {
+        started = true;
+        clearTimeout(slow);
+        snap.docs.forEach((d) => {
+          const v = d.data().v;
+          if (typeof v === "string") mem.set(d.id, v);
+        });
+        resolve();
+      };
+      // Wait for the server's copy, so a new device never opens (and gets
+      // typed into) an empty or stale page. Offline after 10 s: open this
+      // browser's copy if it has one.
+      const slow = setTimeout(() => {
+        if (cached && cached.size) {
+          start(cached);
+          toast("Offline: showing the copy saved in this browser. Edits save when you reconnect.", false, 8000);
+        } else {
+          loadingEl.textContent = "Can't reach your saved notes yet. Still trying...";
+        }
+      }, 10000);
+      onSnapshot(collection(fb.db, "users", fb.uid, "kv"), { includeMetadataChanges: true }, (snap) => {
+        if (!started) {
+          if (snap.metadata.fromCache) cached = snap;
+          else start(snap);
+          return;
+        }
+        // Later deliveries: edits from another tab or device (our own
+        // writes echo back here too, with the value we already hold)
+        snap.docChanges().forEach((ch) => {
+          const k = ch.doc.id;
+          if (isBusy(k)) return; // our own newer edit wins
+          if (ch.type === "removed") {
+            if (!mem.has(k)) return;
+            mem.delete(k);
+          } else {
+            const v = ch.doc.data().v;
+            if (typeof v !== "string" || mem.get(k) === v) return;
+            mem.set(k, v);
+          }
+          listeners.forEach((fn) => fn(k));
+        });
+      }, (e) => {
+        clearTimeout(slow);
+        if (!started && e.code === "permission-denied") {
+          // Signed in, but the account isn't allowed in (e.g. an unverified email)
+          loadingEl.innerHTML = "";
+          const box = document.createElement("div");
+          box.className = "signin-box";
+          box.textContent = "This account can't open Todocal.";
+          const out = document.createElement("button");
+          out.className = "btn";
+          out.textContent = "Use a different account";
+          out.onclick = signOutNow;
+          box.appendChild(out);
+          loadingEl.appendChild(box);
+          return;
+        }
+        lastError = explain(e, "");
+        toast(lastError, true, 0);
+        if (!started) loadingEl.textContent = lastError;
+        setStatus();
+      });
+    });
+    setStatus();
+    window.addEventListener("online", () => { setStatus(); if (failed.size) flushAll(); });
+    window.addEventListener("offline", setStatus);
+    // Save straight away when the page is hidden or closed
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "hidden") flushAll();
+    });
+    window.addEventListener("pagehide", flushAll);
+    window.addEventListener("beforeunload", (e) => {
+      if (timers.size || inflight.size || failed.size) {
+        flushAll();
+        e.preventDefault();
+        e.returnValue = "";
+      }
+    });
+  }
+
+  return {
+    init,
+    flushAll,
+    isIdle() { return !timers.size && !inflight.size && !failed.size; },
+    get(k) { return mem.has(k) ? mem.get(k) : null; },
+    set(k, v) {
+      if (mem.get(k) === v) return;
+      mem.set(k, v);
+      schedule(k);
+    },
+    remove(k) {
+      if (!mem.has(k)) return;
+      mem.delete(k);
+      schedule(k);
+    },
+    keys() { return [...mem.keys()]; },
+    onRemoteChange(fn) { listeners.add(fn); },
+    fb() { return fb; }
+  };
+})();
+
+// Images on vision boards are saved as their own Firestore documents
+// (users/<uid>/img/<id>, body {type, data: base64}); a board item's src is
+// then "fbimg:<id>" and is turned into a displayable blob URL on demand.
+const IMG_PREFIX = "fbimg:";
+const MAX_IMAGE_BYTES = 700 * 1024; // base64 grows it by a third; docs cap at 1 MB
+const imgUrls = new Map();          // id -> Promise<blob URL | null>
+
+function dataUrlToBlob(url) {
+  const [head, body] = url.split(",");
+  const type = (head.match(/data:([^;]+)/) || [])[1] || "application/octet-stream";
+  const bin = atob(body);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new Blob([bytes], { type });
+}
+
+function blobToBase64(blob) {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(String(r.result).split(",")[1]);
+    r.onerror = reject;
+    r.readAsDataURL(blob);
+  });
+}
+
+async function readImageDoc(id) {
+  const fb = Store.fb();
+  const snap = await fb.api.getDoc(fb.api.doc(fb.db, "users", fb.uid, "img", id));
+  return snap.exists() ? snap.data() : null;
+}
+
+// Displayable URL for a board image's src (plain URLs pass through)
+function imageUrl(src) {
+  if (!src || !src.startsWith(IMG_PREFIX)) return Promise.resolve(src);
+  const id = src.slice(IMG_PREFIX.length);
+  if (!imgUrls.has(id)) {
+    imgUrls.set(id, readImageDoc(id).then((d) => (
+      d ? URL.createObjectURL(dataUrlToBlob("data:" + d.type + ";base64," + d.data)) : null
+    )).catch(() => { imgUrls.delete(id); return null; }));
+  }
+  return imgUrls.get(id);
+}
+
+// Data URL for a board image's src (for Export)
+async function imageDataUrl(src) {
+  if (!src || !src.startsWith(IMG_PREFIX)) return src;
+  const d = await readImageDoc(src.slice(IMG_PREFIX.length)).catch(() => null);
+  return d ? "data:" + d.type + ";base64," + d.data : src;
+}
+
+// Save an image; resolves its src ("fbimg:<id>"), or null (with a message)
+async function uploadImage(blob) {
+  if (blob.size > MAX_IMAGE_BYTES) {
+    toast("That image is too big to save (over 700 KB after shrinking).", true);
+    return null;
+  }
+  try {
+    const fb = Store.fb();
+    const ref = fb.api.doc(fb.api.collection(fb.db, "users", fb.uid, "img"));
+    await fb.api.setDoc(ref, { type: blob.type || "image/webp", data: await blobToBase64(blob), t: fb.api.serverTimestamp() });
+    imgUrls.set(ref.id, Promise.resolve(URL.createObjectURL(blob)));
+    return IMG_PREFIX + ref.id;
+  } catch (e) {
+    toast("Couldn't save the image (" + ((e && e.code) || "error") + "). Try again.", true);
+    return null;
+  }
+}
+
+// Switch to the new version (/), which keeps its own copy of the notes
+async function switchToNewVersion() {
+  if (!Store.isIdle()) await Store.flushAll();
+  location.href = "/";
+}
+
+async function signOutNow() {
+  if (!Store.isIdle()) await Store.flushAll();
+  const fb = Store.fb();
+  if (fb) await fb.api.signOut(fb.auth);
+  location.reload();
+}
+
+// In-page confirmation (the hosted page can't show browser dialogs)
+function askConfirm(message, okLabel) {
+  const wrap = document.getElementById("confirm");
+  const ok = document.getElementById("confirm-ok");
+  const cancel = document.getElementById("confirm-cancel");
+  document.getElementById("confirm-msg").textContent = message;
+  ok.textContent = okLabel || "Delete";
+  wrap.hidden = false;
+  cancel.focus();
+  return new Promise((resolve) => {
+    const done = (v) => {
+      wrap.hidden = true;
+      ok.onclick = cancel.onclick = wrap.onclick = null;
+      document.removeEventListener("keydown", onKey, true);
+      resolve(v);
+    };
+    const onKey = (e) => {
+      if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); done(false); }
+      else if (e.key === "Tab") { e.stopPropagation(); }
+    };
+    ok.onclick = () => done(true);
+    cancel.onclick = () => done(false);
+    wrap.onclick = (e) => { if (e.target === wrap) done(false); };
+    document.addEventListener("keydown", onKey, true);
+  });
+}
+
+function escapeHtml(s) {
+  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+// Plain text (from v1 textareas) -> one <div> per line
+function textToHtml(text) {
+  if (!text) return "";
+  return text.split("\n")
+    .map((line) => "<div>" + (line ? escapeHtml(line) : "<br>") + "</div>")
+    .join("");
+}
+
+// A backup from the original todocal (plain-text keys, no "v2:" prefix)
+// converted to v2 keys. Returns a new {key: value} object.
+function convertV1Backup(data) {
+  const out = {};
+  Object.entries(data).forEach(([k, v]) => {
+    if (typeof v !== "string") return;
+    if (k === "main-notes" || k.startsWith("cal-")) out[V2 + k] = textToHtml(v);
+    else if (k === "tabs-list" || k === "active-tab" || k === "layout-width") out[V2 + k] = v;
+  });
+
+  // Vision boards: convert each text item's plain text to HTML
+  let tabs;
+  try {
+    tabs = JSON.parse(data["tabs-list"]);
+  } catch (e) {}
+  if (!Array.isArray(tabs) || !tabs.length) tabs = [{ type: "vision", storageKey: "vision-board" }];
+  tabs.filter((t) => t.type === "vision").forEach((t) => {
+    const key = t.storageKey || t.id;
+    let items;
+    try {
+      items = JSON.parse(data[key]);
+    } catch (e) {}
+    if (!Array.isArray(items)) return;
+    items.forEach((it) => {
+      if (it.type === "text" && it.html === undefined) {
+        it.html = textToHtml(it.text || "");
+        delete it.text;
+      }
+    });
+    out[V2 + key] = JSON.stringify(items);
+  });
+  return out;
+}
+
+// DOM Elements
+const main = document.getElementById("main");
+const header = document.getElementById("header");
+const calendarEl = document.getElementById("calendar");
+const leftPanel = document.getElementById("left");
+const rightPanel = document.getElementById("right");
+const divider = document.getElementById("divider");
+
+// Constants
+const WEEKDAY_NAMES = [
+  "Monday", "Tuesday", "Wednesday", "Thursday",
+  "Friday", "Saturday", "Sunday"
+];
+const MAIN_NOTES_KEY = V2 + "main-notes"; // Fixed key for persistent notes
+const CALENDAR_KEY_PREFIX = V2 + "cal-";
+const SAVE_FLASH_DELAY = 2000; // Show save indicator after 2s of no typing
+const LAYOUT_KEY = "layout-width"; // Divider position, per device
+
+// Utility Functions
+function keyFor(date) {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function today() {
+  const d = new Date();
+  d.setHours(0, 0, 0, 0);
+  return d;
+}
+
+function getMondayOfWeek(date) {
+  const d = new Date(date);
+  const dayOfWeek = (d.getDay() + 6) % 7; // Convert Sunday=0 to Monday=0
+  d.setDate(d.getDate() - dayOfWeek);
+  return d;
+}
+
+// True while the user is typing somewhere (a rich-text box or an input)
+function isEditing(el) {
+  return !!el && (el.isContentEditable || el.tagName === "INPUT" || el.tagName === "TEXTAREA");
+}
+
+// Rich text
+try {
+  document.execCommand("defaultParagraphSeparator", false, "div");
+  document.execCommand("styleWithCSS", false, false);
+} catch (e) {}
+
+// Sets up a contenteditable box: plain-text paste and a save callback
+function wireRichText(el, onChange) {
+  el.addEventListener("mousedown", (e) => {
+    const li = checklistItemAt(el, e);
+    if (!li) return;
+    // Toggle without moving the caret
+    e.preventDefault();
+    li.classList.toggle("done");
+    if (!li.className) li.removeAttribute("class");
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  el.addEventListener("input", (e) => {
+    // Enter on a checked item copies its "done" class into the new, empty item
+    if (e.inputType === "insertParagraph") {
+      const sel = window.getSelection();
+      const li = sel.rangeCount && closestIn(sel.anchorNode, "LI", el);
+      if (li && li.classList.contains("done") && !li.textContent.trim()) {
+        li.classList.remove("done");
+        if (!li.className) li.removeAttribute("class");
+      }
+      clearNewLineFormat(el, sel);
+    }
+    // A box emptied by deleting leaves a stray <br>; clear it so the placeholder shows
+    if (el.innerHTML === "<br>") el.innerHTML = "";
+    onChange(el.innerHTML);
+  });
+  el.addEventListener("paste", (e) => {
+    // Images are handled by the vision board paste listener; never paste outside HTML
+    e.preventDefault();
+    // Copied countdowns come back as countdowns, not plain text
+    const html = e.clipboardData ? e.clipboardData.getData("text/html") : "";
+    if (html.indexOf("data-cd") !== -1) {
+      const out = countdownPasteHtml(html);
+      if (out) {
+        // The trailing space gives the caret somewhere to land after the token
+        document.execCommand("insertHTML", false, out + (/<\/span>$/.test(out) ? "&nbsp;" : ""));
+        return;
+      }
+    }
+    const text = e.clipboardData ? e.clipboardData.getData("text/plain") : "";
+    if (text) document.execCommand("insertText", false, text);
+  });
+}
+
+// Enter carries bold/strikethrough into the new line (as an empty <b> or
+// <strike> around the caret); strip it so a new line starts plain
+function clearNewLineFormat(root, sel) {
+  if (!sel.rangeCount || !sel.isCollapsed) return;
+  let block = sel.anchorNode.nodeType === 1 ? sel.anchorNode : sel.anchorNode.parentNode;
+  while (block && block !== root && !/^(DIV|P|LI)$/.test(block.tagName)) block = block.parentNode;
+  if (!block || block === root || block.textContent.length) return;
+  if (block.querySelector("ul, ol")) return;
+  block.innerHTML = "<br>";
+  const r = document.createRange();
+  r.setStart(block, 0);
+  r.collapse(true);
+  sel.removeAllRanges();
+  sel.addRange(r);
+  // Chrome also keeps a pending "typing style"; turn it off
+  ["bold", "strikeThrough", "italic", "underline"].forEach((c) => {
+    if (document.queryCommandState(c)) document.execCommand(c, false, null);
+  });
+}
+
+// Runs a formatting command on a rich-text box. If the selection isn't in
+// the box, the box is focused and the command applies to all of it
+// (wholeIfOutside) or to the end of it.
+function runFormat(target, cmd, wholeIfOutside) {
+  if (!target || !target.isConnected) return;
+  const sel = window.getSelection();
+  // A stale selection can linger in a box after it loses focus, so only an
+  // actively edited box keeps its selection
+  const inside = document.activeElement === target && sel.rangeCount > 0 && target.contains(sel.anchorNode);
+  if (!inside) {
+    target.focus();
+    const range = document.createRange();
+    range.selectNodeContents(target);
+    if (!wholeIfOutside) range.collapse(false);
+    sel.removeAllRanges();
+    sel.addRange(range);
+  }
+  if (cmd === "checklist") toggleChecklist(target, sel);
+  else if (cmd === "strikeThrough" && inside && sel.isCollapsed) strikeLine(target, sel);
+  else if (cmd === "insertUnorderedList") toggleList(target, sel);
+  else document.execCommand(cmd, false, null);
+}
+
+// Strikethrough with just a caret: strike (or unstrike) the caret's whole line
+function strikeLine(target, sel) {
+  const line = lineAt(target, sel.anchorNode, sel.anchorOffset);
+  if (!line.firstText) {
+    // Empty line: fall back to striking whatever is typed next
+    document.execCommand("strikeThrough", false, null);
+    return;
+  }
+  markSelection(sel);
+  const r = document.createRange();
+  if (line.block !== target) {
+    r.selectNodeContents(line.block);
+  } else {
+    let last = line.start;
+    while (last.nextSibling && !isLineBreak(last.nextSibling)) last = last.nextSibling;
+    r.setStartBefore(line.start);
+    r.setEndAfter(last);
+  }
+
+  // The line's text, skipping nested lists (their items are lines of their own)
+  const texts = [];
+  const walker = document.createTreeWalker(r.commonAncestorContainer, NodeFilter.SHOW_TEXT);
+  for (let n; (n = walker.nextNode());) {
+    if (!r.intersectsNode(n) || !n.data.replace(/[]/g, "").trim()) continue;
+    const list = closestIn(n.parentNode, "UL", target);
+    if (list && line.block.contains(list) && list !== line.block) continue;
+    texts.push(n);
+  }
+
+  // Already struck through: take it off. (Chrome's own command only
+  // checks where the selection starts, so it kept striking again.)
+  const struck = texts.map((t) => struckAncestors(t, target));
+  if (texts.length && struck.every((a) => a.length)) {
+    const els = new Set(struck.flat());
+    const whole = [...els].every((el) => {
+      const er = document.createRange();
+      er.selectNode(el);
+      return r.compareBoundaryPoints(Range.START_TO_START, er) <= 0 &&
+        r.compareBoundaryPoints(Range.END_TO_END, er) >= 0;
+    });
+    if (whole) {
+      els.forEach((el) => {
+        if (/^(S|STRIKE|DEL)$/.test(el.tagName)) {
+          el.replaceWith(...el.childNodes);
+        } else {
+          el.style.textDecoration = "";
+          el.style.textDecorationLine = "";
+          if (!el.getAttribute("style")) el.removeAttribute("style");
+          if (el.tagName === "SPAN" && !el.attributes.length) el.replaceWith(...el.childNodes);
+        }
+      });
+      restoreMarkedSelection(target);
+      target.normalize();
+      target.dispatchEvent(new Event("input", { bubbles: true }));
+      return;
+    }
+  }
+
+  sel.removeAllRanges();
+  sel.addRange(r);
+  document.execCommand("strikeThrough", false, null);
+  restoreMarkedSelection(target);
+  target.dispatchEvent(new Event("input", { bubbles: true }));
+}
+
+// The elements between a node and root that strike it through
+function struckAncestors(node, root) {
+  const out = [];
+  for (let n = node.parentNode; n && n !== root; n = n.parentNode) {
+    if (/^(S|STRIKE|DEL)$/.test(n.tagName) ||
+        /line-through/.test((n.style && (n.style.textDecorationLine || n.style.textDecoration)) || "")) out.push(n);
+  }
+  return out;
+}
+
+// Chrome's list command can drop the caret at the start of the line, so
+// mark the selection with placeholder characters and restore it from them
+function toggleList(target, sel) {
+  // (Only needed for a caret; markers at the edges of a whole-box selection
+  // would become list items of their own)
+  const marked = sel.isCollapsed && markSelection(sel);
+  document.execCommand("insertUnorderedList", false, null);
+  if (marked) {
+    restoreMarkedSelection(target);
+    target.dispatchEvent(new Event("input", { bubbles: true }));
+  }
+}
+
+// Checklist button: plain lines become a checklist, a bullet list gains
+// checkboxes, and a checklist goes back to plain lines
+function toggleChecklist(target, sel) {
+  const ul = sel.rangeCount ? closestIn(sel.anchorNode, "UL", target) : null;
+  if (ul && ul.classList.contains("checklist")) {
+    toggleList(target, sel);
+    return;
+  }
+  if (!ul) toggleList(target, sel);
+  target.querySelectorAll("ul").forEach((u) => {
+    if (sel.containsNode(u, true)) u.classList.add("checklist");
+  });
+  target.dispatchEvent(new Event("input", { bubbles: true }));
+}
+
+// Closest ancestor (or self) with the given tag, stopping at root
+function closestIn(node, tag, root) {
+  let n = node && (node.nodeType === 1 ? node : node.parentNode);
+  while (n && n !== root) {
+    if (n.tagName === tag) return n;
+    n = n.parentNode;
+  }
+  return null;
+}
+
+// The checklist item whose checkbox (left of its text) a click landed on
+function checklistItemAt(root, e) {
+  let ul = e.target.closest && e.target.closest("ul.checklist");
+  if (!ul || !root.contains(ul)) return null;
+  const li = [...ul.children].find((c) => {
+    const r = c.getBoundingClientRect();
+    return c.tagName === "LI" && e.clientY >= r.top && e.clientY < r.bottom;
+  });
+  if (!li) return null;
+  const r = li.getBoundingClientRect();
+  const lineH = parseFloat(getComputedStyle(li).lineHeight) || 20;
+  // Only the box itself: left of the text, within the item's first line
+  return e.clientX < r.left && e.clientY < r.top + lineH ? li : null;
+}
+
+const SEL_START = "\uE000";
+const SEL_END = "\uE001";
+
+function markSelection(sel) {
+  if (!sel.rangeCount) return false;
+  const r = sel.getRangeAt(0);
+  const end = r.cloneRange();
+  end.collapse(false);
+  end.insertNode(document.createTextNode(SEL_END));
+  r.insertNode(document.createTextNode(SEL_START));
+  return true;
+}
+
+function restoreMarkedSelection(root) {
+  const found = {};
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  const nodes = [];
+  let n;
+  while ((n = walker.nextNode())) nodes.push(n);
+  // Remove the markers, remembering where they were
+  [SEL_START, SEL_END].forEach((m) => {
+    for (const node of nodes) {
+      const i = node.data.indexOf(m);
+      if (i !== -1) {
+        node.deleteData(i, 1);
+        found[m] = [node, i];
+        break;
+      }
+    }
+  });
+  const a = found[SEL_START], b = found[SEL_END] || a;
+  if (!a) return;
+  try {
+    window.getSelection().setBaseAndExtent(a[0], a[1], b[0], b[1]);
+  } catch (e) {}
+}
+
+// Bold / strikethrough / bullet / checklist buttons, each tied to a target
+// box. The buttons light up while the caret is in matching text or a list.
+const fmtGroups = new Set();
+
+function makeFmtButton(label, title, className, onClick) {
+  const btn = document.createElement("button");
+  btn.className = className;
+  btn.textContent = label;
+  btn.title = title;
+  // Keep focus and the text selection where they are
+  btn.addEventListener("mousedown", (e) => e.preventDefault());
+  btn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    onClick();
+    updateFmtState();
+  });
+  return btn;
+}
+
+function makeFmtGroup(getTarget, className, wholeIfOutside) {
+  const b = makeFmtButton("B", "Bold (Ctrl+B)", className + " btn-b", () => runFormat(getTarget(), "bold", wholeIfOutside));
+  const s = makeFmtButton("S", "Strikethrough (Ctrl+S)", className + " btn-s", () => runFormat(getTarget(), "strikeThrough", wholeIfOutside));
+  const ul = makeFmtButton("•", "Bullet list (Ctrl+F)", className, () => runFormat(getTarget(), "insertUnorderedList", wholeIfOutside));
+  const cb = makeFmtButton("☐", "Checklist (Ctrl+E)", className, () => runFormat(getTarget(), "checklist", wholeIfOutside));
+  const group = { getTarget, b, s, ul, cb, all: [b, s, ul, cb] };
+  fmtGroups.add(group);
+  return group;
+}
+
+function removeFmtGroup(group) {
+  fmtGroups.delete(group);
+}
+
+function updateFmtState() {
+  const sel = window.getSelection();
+  const node = sel.rangeCount ? sel.anchorNode : null;
+  fmtGroups.forEach((g) => {
+    const t = g.getTarget();
+    const inside = !!(t && node && document.activeElement === t && t.contains(node));
+    const list = inside && closestIn(node, "UL", t);
+    const checklist = !!list && list.classList.contains("checklist");
+    g.b.classList.toggle("on", inside && document.queryCommandState("bold"));
+    g.s.classList.toggle("on", inside && document.queryCommandState("strikeThrough"));
+    g.ul.classList.toggle("on", !!list && !checklist);
+    g.cb.classList.toggle("on", checklist);
+  });
+}
+
+document.addEventListener("selectionchange", updateFmtState);
+
+// Load saved layout preference
+function loadLayout() {
+  const savedWidth = Local.get(LAYOUT_KEY);
+  if (savedWidth) {
+    leftPanel.style.width = savedWidth;
+  }
+}
+
+loadLayout();
+
+// Draggable Divider
+let isDragging = false;
+
+divider.addEventListener("mousedown", (e) => {
+  isDragging = true;
+  divider.classList.add("dragging");
+  document.body.style.cursor = "col-resize";
+  document.body.style.userSelect = "none";
+  e.preventDefault();
+});
+
+document.addEventListener("mousemove", (e) => {
+  if (!isDragging) return;
+
+  const appRect = document.getElementById("app").getBoundingClientRect();
+  const containerWidth = appRect.width;
+  const newLeftWidth = e.clientX - appRect.left;
+
+  // Set constraints (20% to 80% of container width)
+  const minWidth = containerWidth * 0.2;
+  const maxWidth = containerWidth * 0.8;
+
+  if (newLeftWidth >= minWidth && newLeftWidth <= maxWidth) {
+    const percentage = (newLeftWidth / containerWidth) * 100;
+    leftPanel.style.width = percentage + "%";
+  }
+});
+
+document.addEventListener("mouseup", () => {
+  if (isDragging) {
+    isDragging = false;
+    divider.classList.remove("dragging");
+    document.body.style.cursor = "";
+    document.body.style.userSelect = "";
+
+    // Save layout preference
+    Local.set(LAYOUT_KEY, leftPanel.style.width);
+  }
+});
+
+// Import/Export: a JSON backup of every saved key (same format as the
+// offline todocal.html's Export, so its backups import here)
+async function exportData() {
+  const data = {};
+  for (const k of Store.keys().filter((k) => k.startsWith(V2)).sort()) {
+    let v = Store.get(k);
+    try {
+      const items = JSON.parse(v);
+      if (Array.isArray(items) && items.some((it) => it && it.type === "image")) {
+        for (const it of items) if (it && it.type === "image") it.src = await imageDataUrl(it.src);
+        v = JSON.stringify(items);
+      }
+    } catch (e) {}
+    data[k] = v;
+  }
+  const json = JSON.stringify(data, null, 2);
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([json], { type: "application/json" }));
+  a.download = "todocal-backup-" + keyFor(new Date()) + ".json";
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+function importData() {
+  const input = document.createElement('input');
+  input.type = 'file';
+  input.accept = '.json,application/json';
+  input.onchange = async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    let data;
+    try {
+      data = JSON.parse(await file.text());
+      if (!data || typeof data !== "object" || Array.isArray(data)) throw new Error();
+    } catch (err) {
+      toast("That file isn't a todocal backup (expected a .json export).", true);
+      return;
+    }
+    if (!Object.keys(data).some((k) => k.startsWith(V2))) data = convertV1Backup(data);
+    const entries = Object.entries(data).filter(([k, v]) => k.startsWith(V2) && typeof v === "string");
+    if (!entries.length) {
+      toast("Nothing to import in that file.", true);
+      return;
+    }
+    const ok = await askConfirm(
+      "Import " + entries.length + " saved items from " + file.name + "? Notes, days and boards in the file replace the ones here.",
+      "Import"
+    );
+    if (!ok) return;
+    toast("Importing...", false, 0);
+
+    // Boards from a browser backup hold images inline; upload them
+    let failedImages = 0;
+    for (const entry of entries) {
+      let items;
+      try { items = JSON.parse(entry[1]); } catch (err) { continue; }
+      if (!Array.isArray(items)) continue;
+      let changed = false;
+      for (const it of items) {
+        if (it && it.type === "image" && typeof it.src === "string" && it.src.startsWith("data:")) {
+          const url = await uploadImage(dataUrlToBlob(it.src));
+          if (url) { it.src = url; changed = true; } else failedImages++;
+        }
+      }
+      if (changed) entry[1] = JSON.stringify(items);
+    }
+
+    entries.forEach(([k, v]) => {
+      if (k === V2 + "active-tab") Local.set("active-tab", v);
+      else if (k === V2 + "layout-width") Local.set(LAYOUT_KEY, v);
+      else if (k !== V2 + "migrated") Store.set(k, v);
+    });
+    await Store.flushAll();
+    refreshAll();
+    toast(failedImages
+      ? "Imported, but " + failedImages + " image(s) couldn't be uploaded and stay inline."
+      : "Imported " + file.name + ".", !!failedImages);
+  };
+  input.click();
+}
+
+// Load and Save Main Notes
+function loadMainNotes() {
+  main.innerHTML = Store.get(MAIN_NOTES_KEY) || "";
+}
+
+// Autosave for main notes with visual feedback
+let saveTimer;
+wireRichText(main, (html) => {
+  Store.set(MAIN_NOTES_KEY, html);
+
+  // Clear existing timer
+  clearTimeout(saveTimer);
+
+  // Show save flash after user stops typing
+  saveTimer = setTimeout(() => {
+    main.classList.remove("save-flash");
+    void main.offsetWidth; // Force reflow
+    main.classList.add("save-flash");
+  }, SAVE_FLASH_DELAY);
+});
+
+// Format buttons for the notes and the calendar
+const notesFmt = makeFmtGroup(() => main, "btn", false);
+document.getElementById("notes-fmt").append(...notesFmt.all);
+
+let lastDay = null; // the calendar day box that last had focus
+const calFmt = makeFmtGroup(() => lastDay, "btn", false);
+document.getElementById("calendar-header").append(...calFmt.all);
+
+// Keyboard shortcuts, in whichever rich-text box is focused (notes, a
+// calendar day, or a vision board text box).
+//   Ctrl+D toggles a check emoji on the current line
+//   Ctrl+B bold, Ctrl+E checklist, Ctrl+S strikethrough, Ctrl+F bullet list
+//   Ctrl+P inserts a divider line the width of the box
+// (Firefox would otherwise open its bookmarks sidebar on Ctrl+B)
+const SHORTCUT_FORMATS = { b: "bold", e: "checklist", s: "strikeThrough", f: "insertUnorderedList" };
+
+document.addEventListener("keydown", (e) => {
+  if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey) return;
+  const key = e.key.toLowerCase();
+  if (key !== "d" && key !== "p" && !SHORTCUT_FORMATS[key]) return;
+  const ed = document.activeElement;
+  if (!ed || !ed.isContentEditable) return;
+  e.preventDefault();
+  if (key === "d") {
+    toggleCheckEmoji(ed);
+  } else if (key === "p") {
+    insertDivider(ed);
+  } else {
+    runFormat(ed, SHORTCUT_FORMATS[key], false);
+    updateFmtState();
+  }
+});
+
+// Ctrl+P: a divider line on its own line at the caret, the full width of the box
+function insertDivider(root) {
+  const sel = window.getSelection();
+  if (!sel.rangeCount || !root.contains(sel.anchorNode)) return;
+  // Not inside a list item: the line would only span the indented item
+  if (closestIn(sel.anchorNode, "LI", root)) {
+    toast("Put the divider on a line outside the list.", true, 3000);
+    return;
+  }
+  document.execCommand("insertHorizontalRule", false, null);
+  // Chrome gives it id="null"
+  root.querySelectorAll('hr[id="null"]').forEach((h) => h.removeAttribute("id"));
+  // Keep somewhere to type after a divider added at the very end
+  const hr = [...root.querySelectorAll("hr")].find((h) => sel.rangeCount && sel.getRangeAt(0).comparePoint(h, 0) <= 0 && !h.nextSibling);
+  if (hr) {
+    const br = document.createElement("br");
+    hr.after(br);
+    const r = document.createRange();
+    r.setStartBefore(br);
+    r.collapse(true);
+    sel.removeAllRanges();
+    sel.addRange(r);
+  }
+  root.dispatchEvent(new Event("input", { bubbles: true }));
+  root.focus();
+}
+
+const BLOCK_TAGS = /^(DIV|P|LI|UL|OL|HR)$/;
+
+function isLineBreak(node) {
+  return node.nodeType === 1 && (node.tagName === "BR" || BLOCK_TAGS.test(node.tagName));
+}
+
+// The line around a point: its block (a <div>/<li>, or root for text sitting
+// directly in root), the node it starts at, and its first text node
+function lineAt(root, node, offset) {
+  // The line is the closest block (a <div> or <li>) around the point...
+  let block = node.nodeType === 1 ? node : node.parentNode;
+  while (block !== root && !/^(DIV|P|LI)$/.test(block.tagName)) block = block.parentNode;
+
+  // ...or, for text sitting directly in the root, the run of nodes since the last <br>
+  let start;
+  if (block === root) {
+    let top = node;
+    if (top === root) top = root.childNodes[offset] || root.lastChild;
+    while (top && top.parentNode !== root) top = top.parentNode;
+    while (top && top.previousSibling && !isLineBreak(top.previousSibling)) top = top.previousSibling;
+    start = top;
+  } else {
+    start = block.firstChild;
+  }
+
+  // First text node of the line, stopping at the next line break
+  let firstText = null;
+  for (let n = start; n && !firstText; n = n.nextSibling) {
+    if (isLineBreak(n)) break;
+    if (n.nodeType === 3) {
+      firstText = n;
+    } else if (n.nodeType === 1) {
+      const walker = document.createTreeWalker(n, NodeFilter.SHOW_TEXT);
+      firstText = walker.nextNode();
+    }
+  }
+  return { block, start, firstText };
+}
+
+// First text nodes of every non-empty line the selection touches
+function selectedLineStarts(root, range) {
+  const starts = [];
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  let n;
+  while ((n = walker.nextNode())) {
+    if (!n.data.trim() || !range.intersectsNode(n)) continue;
+    // A selection that only touches the edge of a line doesn't include it
+    if (n === range.endContainer && range.endOffset === 0) continue;
+    if (n === range.startContainer && range.startOffset === n.length) continue;
+    const t = lineAt(root, n, 0).firstText;
+    if (t && !starts.includes(t)) starts.push(t);
+  }
+  return starts;
+}
+
+function toggleCheckEmoji(root) {
+  const sel = window.getSelection();
+  if (!sel.rangeCount || !root.contains(sel.anchorNode)) return;
+
+  // A selection across several lines: check them all, or uncheck them all
+  // if every one is already checked
+  if (!sel.isCollapsed) {
+    const starts = selectedLineStarts(root, sel.getRangeAt(0));
+    if (starts.length > 1) {
+      const allDone = starts.every((t) => t.data.startsWith("✅ "));
+      starts.forEach((t) => {
+        if (allDone) t.deleteData(0, 2);
+        else if (!t.data.startsWith("✅ ")) t.insertData(0, "✅ ");
+      });
+      root.dispatchEvent(new Event("input", { bubbles: true }));
+      root.focus();
+      return;
+    }
+  }
+
+  const { block, start, firstText } = lineAt(root, sel.anchorNode, sel.anchorOffset);
+
+  if (firstText && firstText.data.startsWith("✅ ")) {
+    firstText.deleteData(0, 2);
+  } else if (firstText) {
+    // Live ranges shift with the text, so the caret stays put
+    firstText.insertData(0, "✅ ");
+  } else {
+    // Empty line: add the emoji and put the caret after it
+    const t = document.createTextNode("✅ ");
+    if (block === root) root.insertBefore(t, start || null);
+    else block.insertBefore(t, block.firstChild);
+    const r = document.createRange();
+    r.setStart(t, 2);
+    r.collapse(true);
+    sel.removeAllRanges();
+    sel.addRange(r);
+  }
+
+  // Let whichever listener owns this box (main notes, a calendar day, a
+  // vision board text box) pick up the change and save it
+  root.dispatchEvent(new Event("input", { bubbles: true }));
+  root.focus();
+}
+
+// Countdowns. A countdown is a non-editable <span class="cd" data-cd data-date
+// ="YYYY-MM-DD" data-time="HH:MM" (optional)>; its text is regenerated every
+// second, so a saved copy never goes stale.
+const CD_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const CD_TIME_RE = /^\d{2}:\d{2}$/;
+const CD_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+function cdTarget(date, time) {
+  const [y, m, d] = date.split("-").map(Number);
+  const [hh, mm] = time ? time.split(":").map(Number) : [0, 0];
+  return new Date(y, m - 1, d, hh, mm, 0, 0);
+}
+
+function cdText(date, time) {
+  const target = cdTarget(date, time);
+  const now = new Date();
+  const label = CD_MONTHS[target.getMonth()] + " " + target.getDate() + (time ? " " + time : "");
+  const diff = target - now;
+  let rest;
+  if (diff <= 0) {
+    // A date-only countdown ends at midnight, so the day itself is "Today"
+    rest = !time && keyFor(now) === date ? "Today" : "Done";
+  } else {
+    const mins = Math.floor(diff / 60000);
+    const days = Math.floor(mins / 1440);
+    const hours = Math.floor((mins % 1440) / 60);
+    if (days >= 1) rest = days + "d " + hours + "h";
+    else if (hours >= 1) rest = hours + "h " + (mins % 60) + "m";
+    else rest = Math.max(1, mins) + "m";
+  }
+  return "⏳ " + label + " · " + rest;
+}
+
+function cdHtml(date, time) {
+  return '<span class="cd" data-cd="1" contenteditable="false" data-date="' + date + '"' +
+    (time ? ' data-time="' + time + '"' : "") + ">" + cdText(date, time) + "</span>";
+}
+
+function updateCountdowns() {
+  document.querySelectorAll(".cd").forEach((el) => {
+    const date = el.dataset.date;
+    const time = CD_TIME_RE.test(el.dataset.time || "") ? el.dataset.time : "";
+    if (!CD_DATE_RE.test(date || "")) return;
+    const t = cdText(date, time);
+    if (el.textContent !== t) el.textContent = t;
+    el.classList.toggle("over", t.endsWith("Done"));
+    el.contentEditable = "false";
+    // Always keep text after the token so you can type on the same line
+    const nx = el.nextSibling;
+    if (!nx || (nx.nodeType === 1 && nx.tagName !== "BR" && !nx.classList.contains("cd")) ) el.after(document.createTextNode(" "));
+    else if (nx.nodeType === 1 && nx.tagName === "BR") el.after(document.createTextNode(" "));
+    el.title = "Click to set a time of day";
+  });
+}
+setInterval(updateCountdowns, 1000);
+
+// Turns pasted clipboard HTML containing countdowns into safe HTML:
+// text and line breaks plus rebuilt countdown tokens, nothing else
+function countdownPasteHtml(html) {
+  const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const walk = (node) => {
+    let out = "";
+    node.childNodes.forEach((n) => {
+      if (n.nodeType === 3) {
+        out += esc(n.data.replace(/\s*\n\s*/g, " "));
+      } else if (n.nodeType === 1) {
+        if (n.hasAttribute("data-cd")) {
+          const date = n.getAttribute("data-date") || "";
+          const time = n.getAttribute("data-time") || "";
+          if (CD_DATE_RE.test(date)) out += cdHtml(date, CD_TIME_RE.test(time) ? time : "");
+        } else if (n.tagName === "BR") {
+          out += "<br>";
+        } else {
+          out += walk(n);
+          if (/^(DIV|P|LI|UL|OL)$/.test(n.tagName)) out += "<br>";
+        }
+      }
+    });
+    return out;
+  };
+  const doc = new DOMParser().parseFromString(html, "text/html");
+  return walk(doc.body).replace(/(<br>)+$/, "");
+}
+
+// A selection that touches any part of a countdown grows to cover all of it
+// before text is deleted or replaced, so a countdown never gets half-removed
+document.addEventListener("beforeinput", (e) => {
+  if (!/^(delete|insert)/.test(e.inputType)) return;
+  const sel = window.getSelection();
+  if (!sel.rangeCount || sel.isCollapsed) return;
+  const range = sel.getRangeAt(0);
+  const root = e.target.closest && e.target.closest(".rt");
+  if (!root) return;
+  root.querySelectorAll(".cd").forEach((cd) => {
+    if (!range.intersectsNode(cd)) return;
+    if (range.compareBoundaryPoints(Range.START_TO_START, rangeAround(cd)) > 0) range.setStartBefore(cd);
+    if (range.compareBoundaryPoints(Range.END_TO_END, rangeAround(cd)) < 0) range.setEndAfter(cd);
+  });
+  sel.removeAllRanges();
+  sel.addRange(range);
+});
+
+function rangeAround(el) {
+  const r = document.createRange();
+  r.selectNode(el);
+  return r;
+}
+
+// Pick mode: the header button lights up every day; the next click on a day
+// drops a countdown to it at the end of that day's notes
+const cdBtn = document.createElement("button");
+cdBtn.className = "btn";
+cdBtn.type = "button";
+cdBtn.textContent = "⏳";
+cdBtn.title = "Add a countdown: click this, then click a day";
+document.getElementById("calendar-header").append(cdBtn);
+
+function setPickMode(on) {
+  calendarEl.classList.toggle("pick-mode", on);
+  cdBtn.classList.toggle("on", on);
+}
+
+cdBtn.addEventListener("click", () => setPickMode(!calendarEl.classList.contains("pick-mode")));
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") { setPickMode(false); closeCdPop(); } });
+
+calendarEl.addEventListener("click", (e) => {
+  if (!calendarEl.classList.contains("pick-mode")) return;
+  const day = e.target.closest(".day");
+  const box = day && day.querySelector(".rt");
+  if (!box) return;
+  e.preventDefault();
+  setPickMode(false);
+  const date = box.dataset.key.slice(CALENDAR_KEY_PREFIX.length);
+  if (!CD_DATE_RE.test(date)) return;
+  const token = cdHtml(date, "");
+  if (box.textContent.trim() || box.querySelector(".cd")) box.insertAdjacentHTML("beforeend", "<div>" + token + " </div>");
+  else box.innerHTML = token + " ";
+  box.dispatchEvent(new Event("input", { bubbles: true }));
+});
+
+// Clicking a countdown opens a small editor for its time of day
+let cdPop = null;
+function closeCdPop() {
+  if (cdPop) cdPop.remove();
+  cdPop = null;
+}
+
+document.addEventListener("click", (e) => {
+  const cd = e.target.closest && e.target.closest(".cd");
+  if (cdPop && !cdPop.contains(e.target) && cd !== cdPop._cd) closeCdPop();
+  if (!cd || calendarEl.classList.contains("pick-mode")) return;
+  e.preventDefault();
+  closeCdPop();
+  cdPop = document.createElement("div");
+  cdPop.id = "cd-pop";
+  cdPop._cd = cd;
+  const input = document.createElement("input");
+  input.type = "time";
+  input.value = cd.dataset.time || "";
+  const owner = () => cd.closest(".rt");
+  const changed = () => {
+    updateCountdowns();
+    const o = owner();
+    if (o) o.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  input.addEventListener("change", () => {
+    if (CD_TIME_RE.test(input.value)) cd.dataset.time = input.value;
+    else cd.removeAttribute("data-time");
+    changed();
+  });
+  const mk = (text, fn) => {
+    const b = document.createElement("button");
+    b.className = "btn";
+    b.type = "button";
+    b.textContent = text;
+    b.addEventListener("click", fn);
+    return b;
+  };
+  const allDay = mk("All day", () => {
+    input.value = "";
+    cd.removeAttribute("data-time");
+    changed();
+  });
+  const remove = mk("Remove", () => {
+    const o = owner();
+    cd.remove();
+    closeCdPop();
+    if (o) o.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  cdPop.append(input, allDay, remove);
+  document.body.append(cdPop);
+  const r = cd.getBoundingClientRect();
+  cdPop.style.left = Math.max(4, Math.min(r.left, window.innerWidth - cdPop.offsetWidth - 4)) + "px";
+  cdPop.style.top = Math.min(r.bottom + 4, window.innerHeight - cdPop.offsetHeight - 4) + "px";
+});
+
+// Calendar Rendering
+function renderCalendar() {
+  calendarEl.innerHTML = "";
+  lastDay = null;
+
+  const todayDate = today();
+  const startDate = getMondayOfWeek(todayDate);
+
+  // Render 31 days starting from Monday of current week
+  for (let i = 0; i < 31; i++) {
+    const date = new Date(startDate);
+    date.setDate(startDate.getDate() + i);
+    const dateKey = keyFor(date);
+
+    // Create day container
+    const dayBox = document.createElement("div");
+    dayBox.className = "day";
+    if (dateKey === keyFor(todayDate)) {
+      dayBox.classList.add("today");
+    }
+
+    // Create label (weekday + date)
+    const label = document.createElement("div");
+    label.className = "label";
+    const weekdayIndex = (date.getDay() + 6) % 7;
+    label.textContent = `${WEEKDAY_NAMES[weekdayIndex]} ${date.getDate()}`;
+
+    // Create rich-text box for notes
+    const box = document.createElement("div");
+    box.className = "rt";
+    box.contentEditable = "true";
+    box.spellcheck = false;
+    box.dataset.placeholder = "Notes...";
+
+    // Load saved content
+    box.dataset.key = CALENDAR_KEY_PREFIX + dateKey;
+    box.innerHTML = Store.get(box.dataset.key) || "";
+
+    // Save on input
+    wireRichText(box, (html) => {
+      Store.set(box.dataset.key, html);
+    });
+    box.addEventListener("focus", () => { lastDay = box; });
+
+    dayBox.appendChild(label);
+    dayBox.appendChild(box);
+    calendarEl.appendChild(dayBox);
+  }
+}
+
+// Midnight Rollover Detection
+let currentDateKey = keyFor(today());
+
+setInterval(() => {
+  const newDateKey = keyFor(today());
+
+  if (newDateKey !== currentDateKey) {
+    currentDateKey = newDateKey;
+    renderCalendar(); // Re-render calendar to highlight new today
+  }
+}, 60000); // Check every minute
+
+// Edits from another tab or device: update the notes and calendar days in
+// place, unless that box is being typed in (the local edit wins)
+Store.onRemoteChange((k) => {
+  if (k === MAIN_NOTES_KEY) {
+    if (document.activeElement !== main) main.innerHTML = Store.get(k) || "";
+  } else if (k.startsWith(CALENDAR_KEY_PREFIX)) {
+    calendarEl.querySelectorAll(".rt").forEach((box) => {
+      if (box.dataset.key === k && document.activeElement !== box) box.innerHTML = Store.get(k) || "";
+    });
+  }
+});
+</script>
+
+<script>
+// Vision Board factory: builds one independent, persistent moodboard.
+// Each tab gets its own instance with its own localStorage key, so
+// deleting a tab only removes that tab's items.
+function createVisionBoard(refs, storageKey) {
+  const { view, addTextBtn, addImageBtn, hint, stage, board, canvas, emptyEl } = refs;
+
+  const CANVAS_W = 5000;
+  const CANVAS_H = 4000;
+  const MAX_IMAGE_SIDE = 1200;   // Pasted images are downscaled to save storage
+  const DEFAULT_IMAGE_W = 320;
+  const HINT_DEFAULT = "T: Text box, Ctrl+D: Toggle ✅, Ctrl+V: Paste image";
+  const DEFAULT_FONT_SIZE = 13;
+  const MIN_FONT_SIZE = 8;
+  const MAX_FONT_SIZE = 72;
+
+  let items = [];
+  let dragging = false;
+  let selectedId = null;
+  let zTop = 1;
+  let cascade = 0;
+  const els = new Map();
+  const boxFmt = new Map(); // item id -> its text box's format button group
+
+  const isActive = () => view.classList.contains("active");
+
+  function uid() {
+    return Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  }
+
+  function clamp(v, lo, hi) {
+    return Math.max(lo, Math.min(hi, v));
+  }
+
+  function setHint(msg, isError) {
+    hint.textContent = msg || HINT_DEFAULT;
+    hint.classList.toggle("error", !!isError);
+  }
+
+  // Persistence
+  function load() {
+    try {
+      const raw = Store.get(storageKey);
+      const parsed = raw ? JSON.parse(raw) : [];
+      items = Array.isArray(parsed) ? parsed : [];
+    } catch (e) {
+      items = [];
+    }
+    zTop = items.reduce((m, i) => Math.max(m, i.z || 0), 0) + 1;
+  }
+
+  let saveTimer;
+  function save() {
+    clearTimeout(saveTimer);
+    Store.set(storageKey, JSON.stringify(items));
+  }
+
+  function saveSoon() {
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(save, 400);
+  }
+
+  // Rendering
+  function place(el, item) {
+    el.style.left = item.x + "px";
+    el.style.top = item.y + "px";
+    el.style.width = item.w + "px";
+    el.style.height = item.h + "px";
+    el.style.zIndex = item.z || 1;
+  }
+
+  function buildEl(item) {
+    const el = document.createElement("div");
+    el.className = "item " + item.type;
+    el.dataset.id = item.id;
+    place(el, item);
+
+    if (item.type === "image") {
+      const img = document.createElement("img");
+      imageUrl(item.src).then((url) => { if (url) img.src = url; });
+      img.alt = "";
+      img.draggable = false;
+      el.appendChild(img);
+    } else {
+      const grip = document.createElement("div");
+      grip.className = "grip";
+      const box = document.createElement("div");
+      box.className = "rt";
+      box.contentEditable = "true";
+      box.spellcheck = false;
+      box.dataset.placeholder = "Text...";
+      box.style.fontSize = (item.fontSize || DEFAULT_FONT_SIZE) + "px";
+      box.innerHTML = item.html !== undefined ? item.html : textToHtml(item.text || "");
+      wireRichText(box, (html) => {
+        item.html = html;
+        saveSoon();
+      });
+      box.addEventListener("focus", () => select(item.id));
+      grip.appendChild(buildFmtBar(item, box));
+      el.append(grip, box);
+    }
+
+    const del = document.createElement("button");
+    del.className = "del";
+    del.textContent = "✕";
+    del.title = "Delete";
+    del.addEventListener("click", (e) => {
+      e.stopPropagation();
+      removeItem(item.id);
+    });
+
+    el.append(del);
+    ["n", "s", "e", "w", "nw", "ne", "sw", "se"].forEach((dir) => {
+      const handle = document.createElement("div");
+      handle.className = "handle";
+      handle.dataset.dir = dir;
+      el.appendChild(handle);
+    });
+    el.addEventListener("pointerdown", (e) => onDown(e, item, el));
+
+    canvas.appendChild(el);
+    els.set(item.id, el);
+    return el;
+  }
+
+  // B / • / − size + buttons in a text box's grip bar
+  function buildFmtBar(item, box) {
+    const bar = document.createElement("div");
+    bar.className = "fmt";
+    const group = makeFmtGroup(() => box, "fmt-btn", true);
+    boxFmt.set(item.id, group);
+
+    const size = document.createElement("span");
+    size.className = "fmt-size";
+    const showSize = () => {
+      size.textContent = item.fontSize || DEFAULT_FONT_SIZE;
+    };
+    const step = (dir) => {
+      const cur = item.fontSize || DEFAULT_FONT_SIZE;
+      const inc = (dir > 0 ? cur >= 24 : cur > 24) ? 2 : 1;
+      item.fontSize = clamp(cur + dir * inc, MIN_FONT_SIZE, MAX_FONT_SIZE);
+      box.style.fontSize = item.fontSize + "px";
+      showSize();
+      save();
+    };
+    const minus = makeFmtButton("−", "Smaller text", "fmt-btn", () => step(-1));
+    const plus = makeFmtButton("+", "Larger text", "fmt-btn", () => step(1));
+    const sep = document.createElement("span");
+    sep.className = "fmt-sep";
+    showSize();
+
+    bar.append(...group.all, sep, minus, size, plus);
+    return bar;
+  }
+
+  function render() {
+    boxFmt.forEach(removeFmtGroup);
+    boxFmt.clear();
+    canvas.innerHTML = "";
+    els.clear();
+    items.forEach(buildEl);
+    selectedId = null;
+    updateEmpty();
+  }
+
+  function updateEmpty() {
+    emptyEl.classList.toggle("hidden", items.length > 0);
+  }
+
+  // Selection
+  function select(id) {
+    const active = document.activeElement;
+    const el = els.get(id);
+    if (isEditing(active) && el && !el.contains(active)) {
+      active.blur();
+    }
+    selectedId = id;
+    els.forEach((e, i) => e.classList.toggle("selected", i === id));
+
+    const item = items.find((i) => i.id === id);
+    if (item && item.z !== zTop - 1) {
+      item.z = zTop++;
+      el.style.zIndex = item.z;
+      saveSoon();
+    }
+  }
+
+  function deselect() {
+    selectedId = null;
+    els.forEach((e) => e.classList.remove("selected"));
+  }
+
+  function removeItem(id) {
+    items = items.filter((i) => i.id !== id);
+    const el = els.get(id);
+    if (el) el.remove();
+    els.delete(id);
+    if (boxFmt.has(id)) {
+      removeFmtGroup(boxFmt.get(id));
+      boxFmt.delete(id);
+    }
+    if (selectedId === id) selectedId = null;
+    updateEmpty();
+    save();
+  }
+
+  // Move and resize
+  function onDown(e, item, el) {
+    if (e.button !== undefined && e.button !== 0) return;
+    if (e.target.closest(".del")) return;
+
+    select(item.id);
+
+    const dir = e.target.classList.contains("handle") ? e.target.dataset.dir : "";
+    const isText = item.type === "text";
+    // Text boxes only move from the grip bar (not its buttons) so the text stays editable
+    const onGrip = !!e.target.closest(".grip") && !e.target.closest("button");
+    if (!dir && isText && !onGrip) return;
+
+    e.preventDefault();
+    const target = e.target;
+    target.setPointerCapture(e.pointerId);
+    dragging = true;
+
+    const sx = e.clientX, sy = e.clientY;
+    const ox = item.x, oy = item.y, ow = item.w, oh = item.h;
+    const aspect = ow / oh;
+    const minW = isText ? 60 : 20;
+    const minH = isText ? 36 : 20;
+
+    const move = (ev) => {
+      const dx = ev.clientX - sx;
+      const dy = ev.clientY - sy;
+      if (dir) {
+        let x = ox, y = oy, w = ow, h = oh;
+        if (dir.includes("e")) w = clamp(ow + dx, minW, CANVAS_W - ox);
+        if (dir.includes("s")) h = clamp(oh + dy, minH, CANVAS_H - oy);
+        if (dir.includes("w")) {
+          x = clamp(ox + dx, 0, ox + ow - minW);
+          w = ow + ox - x;
+        }
+        if (dir.includes("n")) {
+          y = clamp(oy + dy, 0, oy + oh - minH);
+          h = oh + oy - y;
+        }
+        // Image corners keep the aspect ratio (sized by width); edges stretch freely
+        if (!isText && dir.length === 2) {
+          h = w / aspect;
+          if (dir.includes("n")) y = oy + oh - h;
+          if (y < 0 || y + h > CANVAS_H) {
+            h = dir.includes("n") ? oy + oh : CANVAS_H - oy;
+            w = h * aspect;
+            y = dir.includes("n") ? 0 : oy;
+            if (dir.includes("w")) x = ox + ow - w;
+          }
+        }
+        Object.assign(item, { x, y, w, h });
+      } else {
+        item.x = clamp(ox + dx, 0, CANVAS_W - item.w);
+        item.y = clamp(oy + dy, 0, CANVAS_H - item.h);
+      }
+      place(el, item);
+    };
+
+    const up = () => {
+      dragging = false;
+      target.removeEventListener("pointermove", move);
+      target.removeEventListener("pointerup", up);
+      target.removeEventListener("pointercancel", up);
+      save();
+    };
+
+    target.addEventListener("pointermove", move);
+    target.addEventListener("pointerup", up);
+    target.addEventListener("pointercancel", up);
+  }
+
+  board.addEventListener("pointerdown", (e) => {
+    if (e.target === board || e.target === canvas) {
+      deselect();
+      if (document.activeElement) document.activeElement.blur();
+    }
+  });
+
+  // Chrome puts the caret in the nearest text box when empty space is
+  // clicked, so stop that and drop the selection (board clicks are left
+  // alone so its scrollbars keep working)
+  canvas.addEventListener("mousedown", (e) => {
+    if (e.target !== canvas) return;
+    e.preventDefault();
+    window.getSelection().removeAllRanges();
+  });
+
+  // Adding items
+  function startPosition(w, h, pos) {
+    let x, y;
+    if (pos) {
+      x = pos.x - w / 2;
+      y = pos.y - h / 2;
+    } else {
+      const off = (cascade++ % 6) * 24;
+      x = board.scrollLeft + board.clientWidth / 2 - w / 2 + off;
+      y = board.scrollTop + board.clientHeight / 2 - h / 2 + off;
+    }
+    return {
+      x: clamp(x, 0, CANVAS_W - w),
+      y: clamp(y, 0, CANVAS_H - h)
+    };
+  }
+
+  function addImage(src, nw, nh, pos) {
+    const w = Math.min(nw, DEFAULT_IMAGE_W);
+    const h = w * nh / nw;
+    const { x, y } = startPosition(w, h, pos);
+    const item = { id: uid(), type: "image", x, y, w, h, z: zTop++, src };
+    items.push(item);
+    buildEl(item);
+    select(item.id);
+    updateEmpty();
+    save();
+  }
+
+  // pos (board coordinates) puts the box's top-left corner there
+  function addText(pos) {
+    const w = 220, h = 120;
+    const { x, y } = pos
+      ? { x: clamp(pos.x, 0, CANVAS_W - w), y: clamp(pos.y, 0, CANVAS_H - h) }
+      : startPosition(w, h);
+    const item = { id: uid(), type: "text", x, y, w, h, z: zTop++, html: "", fontSize: DEFAULT_FONT_SIZE };
+    items.push(item);
+    const el = buildEl(item);
+    select(item.id);
+    updateEmpty();
+    save();
+    el.querySelector(".rt").focus();
+  }
+
+  function readImage(file) {
+    return new Promise((resolve) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const img = new Image();
+        img.onload = () => {
+          const scale = Math.min(1, MAX_IMAGE_SIDE / Math.max(img.naturalWidth, img.naturalHeight));
+          const w = Math.max(1, Math.round(img.naturalWidth * scale));
+          const h = Math.max(1, Math.round(img.naturalHeight * scale));
+          const c = document.createElement("canvas");
+          c.width = w;
+          c.height = h;
+          c.getContext("2d").drawImage(img, 0, 0, w, h);
+          c.toBlob((blob) => resolve(blob ? { blob, w, h } : null), "image/webp", 0.85);
+        };
+        img.onerror = () => resolve(null);
+        img.src = reader.result;
+      };
+      reader.onerror = () => resolve(null);
+      reader.readAsDataURL(file);
+    });
+  }
+
+  async function addFiles(files, pos) {
+    for (const file of files) {
+      const data = await readImage(file);
+      if (!data) {
+        setHint("That file couldn't be read as an image.", true);
+        continue;
+      }
+      setHint("Uploading image...");
+      const url = await uploadImage(data.blob);
+      setHint();
+      if (url) addImage(url, data.w, data.h, pos);
+    }
+  }
+
+  addTextBtn.addEventListener("click", () => addText());
+
+  addImageBtn.addEventListener("click", () => {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = "image/*";
+    input.multiple = true;
+    input.onchange = () => {
+      const files = [...input.files].filter((f) => f.type.startsWith("image/"));
+      if (files.length) addFiles(files);
+    };
+    input.click();
+  });
+
+  // Last mouse position over the board, so T can drop a text box there
+  let mouse = null;
+  board.addEventListener("mousemove", (e) => {
+    const rect = board.getBoundingClientRect();
+    mouse = {
+      x: e.clientX - rect.left + board.scrollLeft,
+      y: e.clientY - rect.top + board.scrollTop,
+      sx: board.scrollLeft, sy: board.scrollTop
+    };
+  });
+  board.addEventListener("mouseleave", () => { mouse = null; });
+
+  function mousePos() {
+    if (!mouse) return null;
+    // Follow any scrolling since the mouse last moved
+    return { x: mouse.x + board.scrollLeft - mouse.sx, y: mouse.y + board.scrollTop - mouse.sy };
+  }
+
+  // Paste images (only while this board's tab is showing)
+  document.addEventListener("paste", (e) => {
+    if (!isActive()) return;
+    const files = [...(e.clipboardData ? e.clipboardData.items : [])]
+      .filter((i) => i.type.startsWith("image/"))
+      .map((i) => i.getAsFile())
+      .filter(Boolean);
+    if (!files.length) return;
+    e.preventDefault();
+    addFiles(files);
+  });
+
+  // Drop image files
+  stage.addEventListener("dragover", (e) => {
+    e.preventDefault();
+    stage.classList.add("dropping");
+  });
+
+  stage.addEventListener("dragleave", (e) => {
+    if (!stage.contains(e.relatedTarget)) stage.classList.remove("dropping");
+  });
+
+  stage.addEventListener("drop", (e) => {
+    e.preventDefault();
+    stage.classList.remove("dropping");
+    const files = [...e.dataTransfer.files].filter((f) => f.type.startsWith("image/"));
+    if (!files.length) return;
+    const rect = board.getBoundingClientRect();
+    addFiles(files, {
+      x: e.clientX - rect.left + board.scrollLeft,
+      y: e.clientY - rect.top + board.scrollTop
+    });
+  });
+
+  // Keyboard: T adds a text box, Delete removes the selected item, Escape deselects
+  document.addEventListener("keydown", (e) => {
+    if (!isActive()) return;
+    const active = document.activeElement;
+    const typing = isEditing(active);
+    if (e.key === "Escape") {
+      if (typing) active.blur();
+      deselect();
+    } else if ((e.key === "t" || e.key === "T") && !typing && !e.ctrlKey && !e.altKey && !e.metaKey) {
+      e.preventDefault();
+      addText(mousePos());
+    } else if ((e.key === "Delete" || e.key === "Backspace") && selectedId && !typing) {
+      e.preventDefault();
+      removeItem(selectedId);
+    }
+  });
+
+  load();
+  render();
+  setHint();
+
+  // Reload from storage (an import, or an edit from another device).
+  // Skipped mid-drag or while typing on this board; the local edit wins.
+  function reload() {
+    if (dragging || (document.activeElement && canvas.contains(document.activeElement))) return;
+    load();
+    render();
+  }
+
+  return { reload };
+}
+</script>
+
+<script>
+// Tabs: a fixed Planner tab plus any number of user-created Vision Board
+// tabs, each addable, deletable, and renamable.
+let syncTabs = () => {};
+
+function bootTabs() {
+  const TABS_KEY = V2 + "tabs-list";
+  const ACTIVE_KEY = "active-tab"; // per device
+
+  const shell = document.getElementById("shell");
+  const tabsNav = document.getElementById("tabs");
+  const plannerView = document.getElementById("app");
+
+  const views = { planner: plannerView };   // id -> view element
+  const boardApis = {};                     // id -> { setTitle }
+  const scrollPos = new Map();              // id -> { left, top } for vision boards
+
+  let tabsList = loadTabs();
+  let activeId = resolveActiveId();
+
+  function uid() {
+    return Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  }
+
+  function loadTabs() {
+    let list;
+    try {
+      list = JSON.parse(Store.get(TABS_KEY));
+    } catch (e) {
+      list = null;
+    }
+    if (!Array.isArray(list) || !list.length) {
+      // First run of this version: keep any existing single vision board
+      // (it was saved under the fixed key "vision-board" before tabs existed)
+      list = [
+        { id: "planner", name: "Planner", type: "planner" },
+        { id: "vision-default", name: "Vision Board", type: "vision", storageKey: "vision-board" }
+      ];
+    }
+    if (!list.some((t) => t.type === "planner")) {
+      list.unshift({ id: "planner", name: "Planner", type: "planner" });
+    }
+    return list;
+  }
+
+  function persistTabs() {
+    Store.set(TABS_KEY, JSON.stringify(tabsList));
+  }
+
+  function resolveActiveId() {
+    let id = Local.get(ACTIVE_KEY) || "planner";
+    if (id === "vision") id = "vision-default"; // migrate the old fixed tab name
+    if (!tabsList.some((t) => t.id === id)) id = "planner";
+    return id;
+  }
+
+  // Build the DOM for one vision board tab and wire up its board instance
+  function mountVisionTab(tab) {
+    const view = document.createElement("div");
+    view.className = "view vision-view";
+    view.dataset.tabId = tab.id;
+
+    const header = document.createElement("div");
+    header.className = "vb-header";
+    const titleWrap = document.createElement("div");
+    titleWrap.className = "vb-title-wrap";
+    header.appendChild(titleWrap);
+    const addTextBtn = document.createElement("button");
+    addTextBtn.className = "btn";
+    addTextBtn.textContent = "+ Text";
+    const addImageBtn = document.createElement("button");
+    addImageBtn.className = "btn";
+    addImageBtn.textContent = "+ Image";
+    const actions = document.createElement("div");
+    actions.className = "vb-header-actions";
+    actions.append(addTextBtn, addImageBtn);
+    const hint = document.createElement("span");
+    hint.className = "vb-hint";
+    header.append(actions, hint);
+
+    const stage = document.createElement("div");
+    stage.className = "vb-stage";
+    const board = document.createElement("div");
+    board.className = "vb-board";
+    const canvas = document.createElement("div");
+    canvas.className = "vb-canvas";
+    board.appendChild(canvas);
+    const emptyEl = document.createElement("div");
+    emptyEl.className = "vb-empty";
+    emptyEl.textContent = matchMedia("(pointer: coarse)").matches
+      ? "Tap + Image to add photos, or + Text for a note."
+      : "Paste an image with Ctrl+V, drop an image file, or press T for a text box.";
+    stage.append(board, emptyEl);
+
+    view.append(header, stage);
+    shell.appendChild(view);
+
+    views[tab.id] = view;
+    renderVbTitle(tab, view);
+    boardApis[tab.id] = createVisionBoard(
+      { view, addTextBtn, addImageBtn, hint, stage, board, canvas, emptyEl },
+      V2 + (tab.storageKey || tab.id)
+    );
+  }
+
+  // Renders the (non-editing) title + delete button in a board's header
+  function renderVbTitle(tab, view) {
+    const wrap = view.querySelector(".vb-title-wrap");
+    wrap.innerHTML = "";
+
+    const titleEl = document.createElement("span");
+    titleEl.className = "vb-title";
+    titleEl.textContent = tab.name;
+    titleEl.title = "Click to rename";
+    titleEl.addEventListener("click", () => startTitleEdit(tab.id));
+
+    const delBtn = document.createElement("button");
+    delBtn.className = "vb-title-del";
+    delBtn.textContent = "✕";
+    delBtn.title = "Delete tab";
+    delBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      deleteTab(tab.id);
+    });
+
+    wrap.append(titleEl, delBtn);
+  }
+
+  // Swaps a board header's title into an editable field, in place
+  function startTitleEdit(id) {
+    const tab = tabsList.find((t) => t.id === id);
+    const view = views[id];
+    if (!tab || !view) return;
+    const wrap = view.querySelector(".vb-title-wrap");
+    wrap.innerHTML = "";
+
+    const input = document.createElement("input");
+    input.className = "vb-title-input";
+    input.value = tab.name;
+    wrap.appendChild(input);
+    input.focus();
+    input.select();
+
+    let done = false;
+    function commit() {
+      if (done) return;
+      done = true;
+      const trimmed = input.value.trim();
+      tab.name = trimmed || tab.name;
+      persistTabs();
+      renderTabs();
+      renderVbTitle(tab, view);
+    }
+    function cancel() {
+      if (done) return;
+      done = true;
+      renderVbTitle(tab, view);
+    }
+
+    input.addEventListener("click", (e) => e.stopPropagation());
+    input.addEventListener("keydown", (e) => {
+      e.stopPropagation(); // don't let Tab-cycling or other shortcuts fire while typing
+      if (e.key === "Enter") {
+        e.preventDefault();
+        commit();
+      } else if (e.key === "Escape") {
+        e.preventDefault();
+        cancel();
+      }
+    });
+    input.addEventListener("blur", commit);
+  }
+
+  tabsList.forEach((tab) => {
+    if (tab.type === "vision" && !views[tab.id]) mountVisionTab(tab);
+  });
+
+  let dragId = null; // id of the tab currently being dragged, for reordering
+
+  function nextDefaultName() {
+    const names = new Set(tabsList.map((t) => t.name));
+    let n = 1;
+    while (names.has(n === 1 ? "Untitled" : `Untitled ${n}`)) n++;
+    return n === 1 ? "Untitled" : `Untitled ${n}`;
+  }
+
+  function renderTabs() {
+    tabsNav.innerHTML = "";
+
+    tabsList.forEach((tab) => {
+      const btn = document.createElement("div");
+      btn.className = "tab" + (tab.id === activeId ? " active" : "");
+      btn.setAttribute("role", "tab");
+      btn.setAttribute("aria-selected", tab.id === activeId);
+      btn.tabIndex = 0;
+      btn.textContent = tab.name;
+      btn.addEventListener("click", () => show(tab.id));
+      btn.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          show(tab.id);
+        }
+      });
+
+      if (tab.type !== "planner") {
+        btn.draggable = true;
+        btn.addEventListener("dragstart", (e) => {
+          dragId = tab.id;
+          e.dataTransfer.effectAllowed = "move";
+          e.dataTransfer.setData("text/plain", tab.id);
+        });
+        btn.addEventListener("dragend", () => {
+          dragId = null;
+          btn.classList.remove("drag-over");
+        });
+        btn.addEventListener("dragover", (e) => {
+          if (!dragId || dragId === tab.id) return;
+          e.preventDefault();
+          e.dataTransfer.dropEffect = "move";
+          btn.classList.add("drag-over");
+        });
+        btn.addEventListener("dragleave", () => btn.classList.remove("drag-over"));
+        btn.addEventListener("drop", (e) => {
+          e.preventDefault();
+          btn.classList.remove("drag-over");
+          const fromId = e.dataTransfer.getData("text/plain") || dragId;
+          if (!fromId || fromId === tab.id) return;
+          const fromIdx = tabsList.findIndex((t) => t.id === fromId);
+          const toIdx = tabsList.findIndex((t) => t.id === tab.id);
+          if (fromIdx === -1 || toIdx === -1) return;
+          const [moved] = tabsList.splice(fromIdx, 1);
+          tabsList.splice(toIdx, 0, moved);
+          persistTabs();
+          renderTabs();
+        });
+      }
+
+      tabsNav.appendChild(btn);
+    });
+
+    const addBtn = document.createElement("button");
+    addBtn.className = "tab-add";
+    addBtn.title = "Add a tab";
+    addBtn.textContent = "+";
+    addBtn.addEventListener("click", addTab);
+    tabsNav.appendChild(addBtn);
+  }
+
+  function addTab() {
+    const tab = { id: "vision-" + uid(), name: nextDefaultName(), type: "vision" };
+    tabsList.push(tab);
+    persistTabs();
+    mountVisionTab(tab);
+    show(tab.id);
+    startTitleEdit(tab.id);
+  }
+
+  async function deleteTab(id) {
+    let tab = tabsList.find((t) => t.id === id);
+    if (!tab || tab.type === "planner") return; // the Planner tab is permanent
+
+    if (!(await askConfirm(`Delete "${tab.name}" and everything on it? This can't be undone.`))) return;
+
+    const idx = tabsList.findIndex((t) => t.id === id);
+    if (idx === -1) return;
+    tab = tabsList[idx];
+    tabsList.splice(idx, 1);
+    Store.remove(V2 + (tab.storageKey || tab.id));
+
+    const view = views[id];
+    if (view) view.remove();
+    delete views[id];
+    delete boardApis[id];
+    scrollPos.delete(id);
+    persistTabs();
+
+    if (activeId === id) {
+      const fallback = tabsList[idx - 1] || tabsList[0];
+      show(fallback ? fallback.id : "planner");
+    } else {
+      renderTabs();
+    }
+  }
+
+  function show(id) {
+    if (!views[id]) id = "planner";
+
+    // Hidden boards can lose their scroll position, so remember it
+    const prevView = views[activeId];
+    if (prevView && prevView.classList.contains("vision-view")) {
+      const brd = prevView.querySelector(".vb-board");
+      if (brd) scrollPos.set(activeId, { left: brd.scrollLeft, top: brd.scrollTop });
+    }
+
+    if (isEditing(document.activeElement)) {
+      document.activeElement.blur();
+    }
+
+    Object.values(views).forEach((v) => v.classList.remove("active"));
+    views[id].classList.add("active");
+    activeId = id;
+    renderTabs();
+
+    if (views[id].classList.contains("vision-view")) {
+      const brd = views[id].querySelector(".vb-board");
+      const pos = scrollPos.get(id);
+      if (brd && pos) {
+        brd.scrollLeft = pos.left;
+        brd.scrollTop = pos.top;
+      }
+    }
+
+    Local.set(ACTIVE_KEY, id);
+  }
+
+  // Tab / Shift+Tab cycles between tabs, even while typing in a text area
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Tab" || e.ctrlKey || e.altKey || e.metaKey) return;
+    if (!document.getElementById("confirm").hidden) return;
+    e.preventDefault();
+    if (e.repeat) return;
+
+    const ids = tabsList.map((t) => t.id);
+    const cur = ids.indexOf(activeId);
+    const next = (cur + (e.shiftKey ? -1 : 1) + ids.length) % ids.length;
+    show(ids[next]);
+  });
+
+  // The tab list changed elsewhere (an import or another device): mount
+  // new boards, drop deleted ones, and pick up renames and order
+  syncTabs = function () {
+    const next = loadTabs();
+    const ids = new Set(next.map((t) => t.id));
+    Object.keys(views).forEach((id) => {
+      if (id === "planner" || ids.has(id)) return;
+      views[id].remove();
+      delete views[id];
+      delete boardApis[id];
+      scrollPos.delete(id);
+    });
+    tabsList = next;
+    tabsList.forEach((tab) => {
+      if (tab.type !== "vision") return;
+      if (!views[tab.id]) mountVisionTab(tab);
+      else if (!views[tab.id].querySelector(".vb-title-input")) renderVbTitle(tab, views[tab.id]);
+    });
+    if (!views[activeId]) show("planner");
+    else renderTabs();
+  };
+
+  window.reloadBoard = (storageKey) => {
+    const tab = tabsList.find((t) => V2 + (t.storageKey || t.id) === storageKey);
+    if (tab && boardApis[tab.id]) boardApis[tab.id].reload();
+  };
+
+  renderTabs();
+  show(activeId);
+}
+
+// Re-read everything (after an import)
+function refreshAll() {
+  if (document.activeElement !== main) loadMainNotes();
+  renderCalendar();
+  syncTabs();
+  Store.keys().forEach((k) => window.reloadBoard && window.reloadBoard(k));
+}
+
+Store.onRemoteChange((k) => {
+  if (k === V2 + "tabs-list") syncTabs();
+  else if (window.reloadBoard) window.reloadBoard(k);
+});
+
+// Start once the saved data has loaded
+Store.init().then(() => {
+  loadMainNotes();
+  renderCalendar();
+  bootTabs();
+  document.getElementById("loading").hidden = true;
+});
+</script>
+<script type="module">
+// Firebase: email-link sign-in, then Firestore for Store (see above)
+import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.0/firebase-app.js";
+import {
+  getAuth, onAuthStateChanged, sendSignInLinkToEmail, isSignInWithEmailLink,
+  signInWithEmailLink, signOut, GoogleAuthProvider, signInWithPopup, signInWithRedirect,
+  getRedirectResult
+} from "https://www.gstatic.com/firebasejs/11.6.0/firebase-auth.js";
+import {
+  initializeFirestore, persistentLocalCache, persistentMultipleTabManager,
+  doc, collection, getDoc, setDoc, deleteDoc, onSnapshot, serverTimestamp
+} from "https://www.gstatic.com/firebasejs/11.6.0/firebase-firestore.js";
+
+const firebaseConfig = {"projectId":"todocal-20b2e","appId":"1:334382067634:web:47e42e72123745e8873eab","storageBucket":"todocal-20b2e.firebasestorage.app","apiKey":"AIzaSyBcApy2ARZc8f6JpATI4vHiZ1wVKGOvAKw","authDomain":"todocal-20b2e.firebaseapp.com","messagingSenderId":"334382067634","measurementId":"G-XXZJP2TCZK","projectNumber":"334382067634","version":"2"};
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+// Keep a copy in this browser so the page opens fast and edits made
+// offline save once the connection is back
+let db;
+try {
+  db = initializeFirestore(app, { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) });
+} catch (e) {
+  db = initializeFirestore(app, {});
+}
+const api = { doc, collection, getDoc, setDoc, deleteDoc, onSnapshot, serverTimestamp, signOut };
+
+const EMAIL_KEY = "todocal:signin-email";
+const loading = document.getElementById("loading");
+const form = document.getElementById("signin");
+const input = document.getElementById("signin-email");
+const label = document.getElementById("signin-label");
+const btn = document.getElementById("signin-btn");
+const msg = document.getElementById("signin-msg");
+
+function say(text, isError) {
+  msg.textContent = text;
+  msg.classList.toggle("error", !!isError);
+}
+
+function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+function lsDel(k) { try { localStorage.removeItem(k); } catch (e) {} }
+
+function showForm() {
+  loading.hidden = true;
+  form.hidden = false;
+  input.focus();
+}
+
+const resolveReady = window.fbResolve;
+
+const linkInUrl = isSignInWithEmailLink(auth, location.href);
+let pendingLink = linkInUrl ? location.href : null; // kept after the URL is cleaned
+
+// Opened from the emailed link: finish signing in
+async function finishLink(email) {
+  btn.disabled = true;
+  say("Signing in...");
+  try {
+    const href = location.href;
+    history.replaceState(null, "", location.pathname);
+    await signInWithEmailLink(auth, email, pendingLink || href);
+    pendingLink = null;
+    lsDel(EMAIL_KEY);
+  } catch (e) {
+    btn.disabled = false;
+    say(e.code === "auth/invalid-action-code" || e.code === "auth/expired-action-code"
+      ? "That link has expired or was already used. Send a new one."
+      : e.code === "auth/invalid-email"
+        ? "That email doesn't match the one the link was sent to."
+        : "Couldn't sign in (" + e.code + "). Try sending a new link.", true);
+    if (e.code !== "auth/invalid-email") {
+      pendingLink = null;
+      label.textContent = "Sign in with your email. We'll send you a link.";
+      btn.textContent = "Email me a sign-in link";
+    }
+  }
+}
+
+form.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const email = input.value.trim();
+  if (!email) return;
+  if (pendingLink) {
+    finishLink(email);
+    return;
+  }
+  btn.disabled = true;
+  say("Sending...");
+  try {
+    await sendSignInLinkToEmail(auth, email, { url: location.origin + location.pathname, handleCodeInApp: true });
+    lsSet(EMAIL_KEY, email);
+    say("Check " + email + " for the sign-in link. Open it on this device; it signs in this browser.");
+  } catch (err) {
+    say(err.code === "auth/quota-exceeded"
+      ? "Too many sign-in emails today. Try again tomorrow."
+      : "Couldn't send the link (" + err.code + ").", true);
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+// Google sign-in: one click, and Firebase keeps this browser signed in
+// until you press Sign out
+const googleBtn = document.getElementById("google-btn");
+const google = new GoogleAuthProvider();
+google.setCustomParameters({ prompt: "select_account" });
+
+function googleError(e) {
+  googleBtn.disabled = false;
+  if (e.code === "auth/popup-closed-by-user" || e.code === "auth/cancelled-popup-request") { say(""); return; }
+  say(e.code === "auth/account-exists-with-different-credential"
+    ? "That email already signs in with an emailed link. Use the link once, then Google works too."
+    : "Couldn't sign in with Google (" + e.code + ").", true);
+}
+
+googleBtn.addEventListener("click", async () => {
+  googleBtn.disabled = true;
+  say("Signing in...");
+  try {
+    await signInWithPopup(auth, google);
+  } catch (e) {
+    if (e.code === "auth/popup-blocked" || e.code === "auth/operation-not-supported-in-this-environment") {
+      signInWithRedirect(auth, google).catch(googleError);
+    } else {
+      googleError(e);
+    }
+  }
+});
+getRedirectResult(auth).catch(googleError);
+
+let started = false;
+onAuthStateChanged(auth, (user) => {
+  if (user) {
+    if (started) return;
+    started = true;
+    form.hidden = true;
+    loading.hidden = false;
+    resolveReady({ db, uid: user.uid, auth, api });
+    return;
+  }
+  if (started) {
+    // Signed out while the page was open (signed out elsewhere, or revoked)
+    location.reload();
+    return;
+  }
+  if (linkInUrl) {
+    const saved = lsGet(EMAIL_KEY);
+    if (saved) {
+      loading.hidden = true;
+      finishLink(saved);
+      return;
+    }
+    // The link was opened on a different device or browser than it was
+    // requested from: confirm the address before signing in
+    label.textContent = "Confirm your email to finish signing in on this device.";
+    btn.textContent = "Sign in";
+  }
+  showForm();
+});
+</script>
+</body>
+</html>

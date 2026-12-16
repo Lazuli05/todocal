@@ -1,28 +1,22 @@
 "use strict";
-// Storage for the new version. Notes, days, pages and boards are saved in
-// Firestore under users/<uid>/kv2/<key> (body {v: string, t}), apart from the
-// old version's users/<uid>/kv/<key>, so trying the new version never changes
-// the old one. The first time the new version opens it starts from a copy of
-// the old version's data. Firebase is set up by the module script at the end
-// of index.html, which resolves window.fbReady once signed in.
 
-const KV = "kv2";     // this version's collection
-const OLD_KV = "kv";  // the old version's (only ever read here)
+const KV = "kv2";
+const OLD_KV = "kv";
 
 let fbResolve;
 window.fbReady = new Promise((r) => { fbResolve = r; });
 window.fbResolve = (v) => fbResolve(v);
 
 const Store = (() => {
-  const mem = new Map();             // key -> string value
-  const timers = new Map();          // key -> pending write timer
-  const inflight = new Set();        // keys being written right now
-  const dirty = new Set();           // keys changed again while being written
-  const failed = new Set();          // keys whose last write failed (retried)
-  const remoteListeners = new Set(); // fn(key): change from another tab or device
-  const changeListeners = new Set(); // fn(key): any change, local or remote
+  const mem = new Map();
+  const timers = new Map();
+  const inflight = new Set();
+  const dirty = new Set();
+  const failed = new Set();
+  const remoteListeners = new Set();
+  const changeListeners = new Set();
   const WRITE_DELAY = 1000;
-  let fb = null;                     // {db, uid, auth, api} from the module script
+  let fb = null;
   let lastError = "";
 
   function notify(set, k) { set.forEach((fn) => fn(k)); }
@@ -101,8 +95,6 @@ const Store = (() => {
     return Promise.all([...new Set([...timers.keys(), ...failed])].map(flush));
   }
 
-  // Write many keys at once (null value = delete), in batches that stay
-  // under Firestore's 500-write and 10 MB request limits
   async function writeMany(entries) {
     const { writeBatch, serverTimestamp } = fb.api;
     let batch = writeBatch(fb.db), n = 0, bytes = 0;
@@ -123,7 +115,6 @@ const Store = (() => {
     await Promise.all(commits);
   }
 
-  // The old version's saved data, as [key, value] pairs
   async function readOld() {
     const { getDocs, collection } = fb.api;
     const snap = await getDocs(collection(fb.db, "users", fb.uid, OLD_KV));
@@ -135,7 +126,6 @@ const Store = (() => {
     return out;
   }
 
-  // First open of the new version: start from a copy of the old one's data
   async function copyFromOldIfEmpty() {
     if (mem.size) return;
     let old;
@@ -155,24 +145,13 @@ const Store = (() => {
     }
   }
 
-  // Replace everything in the new version with a fresh copy of the old one
-  async function recopyFromOld() {
-    await flushAll();
-    const old = await readOld();
-    const oldKeys = new Set(old.map(([k]) => k));
-    const entries = old.slice();
-    [...mem.keys()].forEach((k) => { if (!oldKeys.has(k)) entries.push([k, null]); });
-    await writeMany(entries);
-  }
-
-  // Resolves once signed in and the saved data has loaded
   async function init() {
     fb = await window.fbReady;
     const { collection, onSnapshot } = fb.api;
     const loadingEl = document.getElementById("loading");
     await new Promise((resolve) => {
       let started = false;
-      let cached = null; // this browser's saved copy, used only when offline
+      let cached = null;
       const start = (snap, offline) => {
         started = true;
         clearTimeout(slow);
@@ -183,9 +162,6 @@ const Store = (() => {
         if (offline) resolve();
         else copyFromOldIfEmpty().then(resolve);
       };
-      // Wait for the server's copy, so a new device never opens (and gets
-      // typed into) an empty or stale page. Offline after 10 s: open this
-      // browser's copy if it has one.
       const slow = setTimeout(() => {
         if (cached && cached.size) {
           start(cached, true);
@@ -200,11 +176,9 @@ const Store = (() => {
           else start(snap);
           return;
         }
-        // Later deliveries: edits from another tab or device (our own
-        // writes echo back here too, with the value we already hold)
         snap.docChanges().forEach((ch) => {
           const k = ch.doc.id;
-          if (isBusy(k)) return; // our own newer edit wins
+          if (isBusy(k)) return;
           if (ch.type === "removed") {
             if (!mem.has(k)) return;
             mem.delete(k);
@@ -219,7 +193,6 @@ const Store = (() => {
       }, (e) => {
         clearTimeout(slow);
         if (!started && e.code === "permission-denied") {
-          // Signed in, but the account isn't allowed in (e.g. an unverified email)
           loadingEl.innerHTML = "";
           const box = document.createElement("div");
           box.className = "signin-box";
@@ -242,7 +215,6 @@ const Store = (() => {
     setStatus();
     window.addEventListener("online", () => { setStatus(); if (failed.size) flushAll(); });
     window.addEventListener("offline", setStatus);
-    // Save straight away when the page is hidden or closed
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState === "hidden") flushAll();
     });
@@ -259,7 +231,6 @@ const Store = (() => {
   return {
     init,
     flushAll,
-    recopyFromOld,
     isIdle() { return !timers.size && !inflight.size && !failed.size; },
     get(k) { return mem.has(k) ? mem.get(k) : null; },
     set(k, v) {
@@ -281,13 +252,9 @@ const Store = (() => {
   };
 })();
 
-// Images on boards are their own Firestore documents (users/<uid>/img/<id>,
-// body {type, data: base64}); a board item's src is "fbimg:<id>". Both
-// versions share these: images are only ever added, never changed or
-// deleted, so a board copied from the old version keeps its pictures.
 const IMG_PREFIX = "fbimg:";
-const MAX_IMAGE_BYTES = 700 * 1024; // base64 grows it by a third; docs cap at 1 MB
-const imgUrls = new Map();          // id -> Promise<blob URL | null>
+const MAX_IMAGE_BYTES = 700 * 1024;
+const imgUrls = new Map();
 
 function dataUrlToBlob(url) {
   const [head, body] = url.split(",");
@@ -313,7 +280,6 @@ async function readImageDoc(id) {
   return snap.exists() ? snap.data() : null;
 }
 
-// Displayable URL for a board image's src (plain URLs pass through)
 function imageUrl(src) {
   if (!src || !src.startsWith(IMG_PREFIX)) return Promise.resolve(src);
   const id = src.slice(IMG_PREFIX.length);
@@ -325,14 +291,12 @@ function imageUrl(src) {
   return imgUrls.get(id);
 }
 
-// Data URL for a board image's src (for Export)
 async function imageDataUrl(src) {
   if (!src || !src.startsWith(IMG_PREFIX)) return src;
   const d = await readImageDoc(src.slice(IMG_PREFIX.length)).catch(() => null);
   return d ? "data:" + d.type + ";base64," + d.data : src;
 }
 
-// Save an image; resolves its src ("fbimg:<id>"), or null (with a message)
 async function uploadImage(blob) {
   if (blob.size > MAX_IMAGE_BYTES) {
     toast("That image is too big to save (over 700 KB after shrinking).", true);
@@ -357,25 +321,7 @@ async function signOutNow() {
   location.reload();
 }
 
-// Switching versions: todocal.ca opens whichever version you used last
-const VERSION_KEY = "todocal:version";
-
 async function switchToOldVersion() {
   if (!Store.isIdle()) await Store.flushAll();
-  try { localStorage.setItem(VERSION_KEY, "old"); } catch (e) {}
-  location.href = "/";
-}
-
-async function recopyFromOldVersion() {
-  const ok = await askConfirm(
-    "Replace everything in the new version with a fresh copy of the old version? Changes you made in the new version are lost. The old version isn't changed.",
-    "Replace");
-  if (!ok) return;
-  toast("Copying from the old version...", false, 0);
-  try {
-    await Store.recopyFromOld();
-    location.reload();
-  } catch (e) {
-    toast("Couldn't finish copying from the old version (" + ((e && e.code) || "error") + "). Try again; the old version isn't changed.", true, 0);
-  }
+  location.href = "/old/";
 }

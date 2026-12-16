@@ -1,0 +1,105 @@
+<p align="center">
+  <img src="docs/icon.svg" alt="Todocal icon" width="88">
+</p>
+
+<h1 align="center">Todocal</h1>
+
+<p align="center">
+  <b>A personal notes, to-do list, calendar, and whiteboard workspace synced in real time.</b><br>
+  JavaScript &amp; TipTap · Firebase Auth &amp; Firestore · Offline-first · Bundled with esbuild.
+</p>
+
+<p align="center">
+  <a href="https://todocal.ca"><b>🌐 Open todocal.ca</b></a>
+  &nbsp;·&nbsp; Web &amp; Mobile &nbsp;·&nbsp; Real-time multi-device sync &nbsp;·&nbsp; JSON backup export
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/workspace.png" alt="Todocal split workspace showing rich-text notes with inline date chips, countdowns, and a live weekly calendar">
+</p>
+<p align="center"><sub>Demo workspace showing split Notes + Calendar view with inline date references and countdowns.</sub></p>
+
+---
+
+## Highlights
+
+- **Flexible split-pane pages**: Organize work across custom sidebar pages, each showing one or two views side by side (**Doc**, **Calendar**, or **Whiteboard**), with drag-to-reorder pages and a responsive mobile dock with quick task capture.
+- **Rich-text notes & checklists**: Built on **TipTap**, supporting Markdown-style shortcuts (`#`/`##`/`###` foldable headings, `-`/`[]`/`1.` lists, `---` dividers, `**bold**`, `*italic*`, `~~strike~~`), tables, `Ctrl+S` quick strikethrough, and inline resizable images compressed to WebP.
+- **Inline date tokens & live queries**:
+  - `@today`, `@fri`, `@mon-fri`, `@2027-01-01` — link any line or task directly onto calendar dates.
+  - `@!2027-01-01` — insert a live countdown chip that automatically marks itself `done` when the task is checked off or struck through.
+  - `@@today`, `@@mon-fri` — embed a live query showing all tasks and notes referencing that date or range across every page.
+  - `<Page name>` — jump straight to another page with clickable internal links.
+- **Shared calendar views**: Zoom smoothly between **Detail**, **Week**, and **Month** views. Every date displays both its own notes and all linked lines pulled automatically from your documents.
+- **Infinite whiteboard**: Pan-and-zoom canvas (`Ctrl + scroll`, drag empty space) for visual planning with draggable rich-text cards, croppable captioned images, and directional arrows.
+- **Offline-first Firebase sync & customization**: Multi-tab Firestore local persistence, Google sign-in and passwordless email links, dark/light themes, custom accent color, adjustable UI scale (80–150%), and one-click JSON backup export (including images).
+
+<p align="center">
+  <img src="docs/screenshots/week.png" alt="Todocal weekly calendar view showing cross-page references and daily checklist items" width="49%">
+  <img src="docs/screenshots/month.png" alt="Todocal monthly calendar overview" width="49%">
+</p>
+
+---
+
+## How It Works
+
+```mermaid
+flowchart LR
+    A[TipTap Docs + Whiteboard] --> B[Inline Token Parser]
+    B --> C[Date Refs · Countdowns · Live Queries]
+    C --> D[Shared Calendar Views]
+    A --> E[Debounced Store]
+    D --> E
+    E --> F[(Firestore + Local Cache)]
+    F --> G[Real-Time Multi-Device Sync]
+```
+
+Each page's document, whiteboard state, and calendar day notes are stored as key-value entries under the authenticated user's private `users/{uid}/kv2` collection in Cloud Firestore, with uploaded images compressed client-side to WebP under `users/{uid}/img`. Inline tokens (`@`, `@!`, `@@`, `<Page>`) are scanned client-side with a per-key cache so calendar days and live queries stay instantly in sync without extra database reads.
+
+---
+
+## Quick Start
+
+### Use the hosted app
+Open **[todocal.ca](https://todocal.ca)** and sign in with Google or an email sign-in link.
+
+### Run & build locally
+Requires [Node.js](https://nodejs.org/) (and the [Firebase CLI](https://firebase.google.com/docs/cli) if deploying your own instance):
+
+```powershell
+git clone https://github.com/Lazuli05/todocal.git
+cd todocal
+npm install
+npm run build      # bundles src/app.js -> public/new/js/app.js via esbuild
+npm test           # builds and runs Playwright end-to-end tests
+```
+
+To deploy to Firebase Hosting and update Firestore rules:
+
+```powershell
+firebase deploy
+```
+
+---
+
+## Project Layout
+
+| Path | Description |
+|---|---|
+| `src/app.js` | Main application shell, sidebar/page config, split layouts, calendar views, theme & settings |
+| `src/editor.js` | TipTap rich-text editor, Markdown shortcuts, foldable headings, tables, and WebP image handling |
+| `src/dates.js` | Inline `@date`, `@!countdown`, `@@query`, and `<Page>` token engine and cross-page reference scanner |
+| `src/board.js` | Infinite pan-and-zoom whiteboard canvas (text boxes, croppable images, arrows) |
+| `public/index.html` | App entry point, Firebase Auth & Firestore bootstrap |
+| `public/new/` | Stylesheet, core utilities, Firestore sync layer (`store-firebase.js`), and bundled JS output |
+| `public/old/` | Legacy v1 archive kept accessible from Settings |
+| `firestore.rules` | Per-user verified-email Firestore security rules |
+| `todocal.spec.js` | End-to-end Playwright test suite |
+
+---
+
+## Privacy & Data
+
+- **Per-user isolation**: `firestore.rules` restricts every read and write to the signed-in owner (`request.auth.uid == uid` with verified email).
+- **Offline persistence**: Uses Firestore's multi-tab IndexedDB cache so edits remain available offline and sync automatically on reconnect.
+- **Full export**: Export your entire workspace (notes, calendar, whiteboards, and embedded images) to a single `.json` file from **Settings → Export**.

@@ -1,0 +1,54 @@
+Bundled license information:
+
+lucide/dist/esm/defaultAttributes.mjs:
+lucide/dist/esm/createElement.mjs:
+lucide/dist/esm/icons/arrow-left-right.mjs:
+lucide/dist/esm/icons/at-sign.mjs:
+lucide/dist/esm/icons/calendar-days.mjs:
+lucide/dist/esm/icons/captions.mjs:
+lucide/dist/esm/icons/chevron-left.mjs:
+lucide/dist/esm/icons/chevron-right.mjs:
+lucide/dist/esm/icons/copy.mjs:
+lucide/dist/esm/icons/crop.mjs:
+lucide/dist/esm/icons/download.mjs:
+lucide/dist/esm/icons/ellipsis.mjs:
+lucide/dist/esm/icons/file-text.mjs:
+lucide/dist/esm/icons/grip-horizontal.mjs:
+lucide/dist/esm/icons/heading-1.mjs:
+lucide/dist/esm/icons/heading-2.mjs:
+lucide/dist/esm/icons/heading-3.mjs:
+lucide/dist/esm/icons/image-plus.mjs:
+lucide/dist/esm/icons/italic.mjs:
+lucide/dist/esm/icons/letter-b.mjs:
+lucide/dist/esm/icons/list-checks.mjs:
+lucide/dist/esm/icons/list-ordered.mjs:
+lucide/dist/esm/icons/list.mjs:
+lucide/dist/esm/icons/maximize-2.mjs:
+lucide/dist/esm/icons/minimize-2.mjs:
+lucide/dist/esm/icons/minus.mjs:
+lucide/dist/esm/icons/move-up-right.mjs:
+lucide/dist/esm/icons/palette.mjs:
+lucide/dist/esm/icons/panel-left.mjs:
+lucide/dist/esm/icons/panels-top-left.mjs:
+lucide/dist/esm/icons/plus.mjs:
+lucide/dist/esm/icons/redo-2.mjs:
+lucide/dist/esm/icons/remove-formatting.mjs:
+lucide/dist/esm/icons/scaling.mjs:
+lucide/dist/esm/icons/settings.mjs:
+lucide/dist/esm/icons/strikethrough.mjs:
+lucide/dist/esm/icons/table-2.mjs:
+lucide/dist/esm/icons/text-align-center.mjs:
+lucide/dist/esm/icons/text-align-end.mjs:
+lucide/dist/esm/icons/text-align-start.mjs:
+lucide/dist/esm/icons/trash.mjs:
+lucide/dist/esm/icons/type.mjs:
+lucide/dist/esm/icons/underline.mjs:
+lucide/dist/esm/icons/undo-2.mjs:
+lucide/dist/esm/icons/x.mjs:
+lucide/dist/esm/lucide.mjs:
+  /**
+   * @license lucide v1.91.0 - ISC
+   *
+   * This source code is licensed under the ISC license.
+   * See the LICENSE file in the root directory of this source tree.
+   */

@@ -1,1 +1,5 @@
 .firebase/
+.claude/
+node_modules/
+prototype/
+test-results/
