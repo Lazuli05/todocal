@@ -1140,6 +1140,7 @@ const Store = (() => {
   const inflight = new Set();   // keys being written right now
   const dirty = new Set();      // keys changed again while being written
   const failed = new Set();     // keys whose last write failed (retried)
+  const remote = new Set();     // keys the server has, so a save knows create from update
   const listeners = new Set();  // fn(key) for changes from other devices
   const WRITE_DELAY = 1000;
   let fb = null;                // {db, uid, api} from the module script
@@ -1156,6 +1157,10 @@ const Store = (() => {
       syncEl.className = "";
       syncEl.title = "All changes saved";
     }
+  }
+
+  function countRef() {
+    return fb.api.doc(fb.db, "users", fb.uid, "meta", "kv");
   }
 
   function isBusy(k) {
@@ -1180,6 +1185,48 @@ const Store = (() => {
     return "Changes couldn't be saved (" + (code || "error") + "). Retrying on your next edit.";
   }
 
+  // Saving a note the server already has is a plain write. Creating or
+  // deleting one goes in one batch with a +1/-1 to the user's note count:
+  // the rules (firestore.rules) refuse either alone, and refuse a count over
+  // NOTE_CAP
+  async function write(k, v) {
+    const { setDoc, writeBatch, increment, serverTimestamp } = fb.api;
+    const had = remote.has(k);
+    if (v != null && had) return setDoc(ref(k), { v, t: serverTimestamp() });
+    if (v == null && !had) return;
+    const batch = writeBatch(fb.db);
+    if (v == null) batch.delete(ref(k));
+    else batch.set(ref(k), { v, t: serverTimestamp() });
+    batch.set(countRef(), { n: increment(v == null ? -1 : 1), last: k }, { merge: true });
+    await batch.commit();
+    if (v == null) remote.delete(k);
+    else remote.add(k);
+  }
+
+  // After a refusal: ask the server whether it has the note (another tab or
+  // device may have created or deleted it). True if that changed our belief.
+  async function recheck(k) {
+    try {
+      const has = (await fb.api.getDoc(ref(k))).exists();
+      if (has === remote.has(k)) return false;
+      if (has) remote.add(k);
+      else remote.delete(k);
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  async function atNoteCap(k) {
+    if (!mem.has(k) || remote.has(k)) return false;
+    try {
+      const snap = await fb.api.getDoc(countRef());
+      return snap.exists() && snap.data().n >= NOTE_CAP;
+    } catch (e) {
+      return false;
+    }
+  }
+
   async function flush(k) {
     clearTimeout(timers.get(k));
     timers.delete(k);
@@ -1190,9 +1237,13 @@ const Store = (() => {
     inflight.add(k);
     setStatus();
     try {
-      const { setDoc, deleteDoc, serverTimestamp } = fb.api;
-      if (mem.has(k)) await setDoc(ref(k), { v: mem.get(k), t: serverTimestamp() });
-      else await deleteDoc(ref(k));
+      const v = mem.has(k) ? mem.get(k) : null;
+      try {
+        await write(k, v);
+      } catch (e) {
+        if (!(e && e.code === "permission-denied" && await recheck(k))) throw e;
+        await write(k, v);
+      }
       failed.delete(k);
       if (lastError && !failed.size) {
         lastError = "";
@@ -1200,7 +1251,9 @@ const Store = (() => {
       }
     } catch (e) {
       failed.add(k);
-      lastError = explain(e, k);
+      lastError = e && e.code === "permission-denied" && await atNoteCap(k)
+        ? "You've reached the limit of " + NOTE_CAP + " notes, so new ones aren't saving. Delete some to make room."
+        : explain(e, k);
       toast(lastError, true, 0);
     } finally {
       inflight.delete(k);
@@ -1231,6 +1284,7 @@ const Store = (() => {
         started = true;
         clearTimeout(slow);
         snap.docs.forEach((d) => {
+          remote.add(d.id);
           const v = d.data().v;
           if (typeof v === "string") mem.set(d.id, v);
         });
@@ -1257,6 +1311,10 @@ const Store = (() => {
         // writes echo back here too, with the value we already hold)
         snap.docChanges().forEach((ch) => {
           const k = ch.doc.id;
+          if (!ch.doc.metadata.hasPendingWrites) {
+            if (ch.type === "removed") remote.delete(k);
+            else remote.add(k);
+          }
           if (isBusy(k)) return; // our own newer edit wins
           if (ch.type === "removed") {
             if (!mem.has(k)) return;
@@ -1332,6 +1390,8 @@ const Store = (() => {
 // (users/<uid>/img/<id>, body {type, data: base64}); a board item's src is
 // then "fbimg:<id>" and is turned into a displayable blob URL on demand.
 const IMG_PREFIX = "fbimg:";
+const NOTE_CAP = 1000; // per user; must match KV_CAP() in firestore.rules
+const IMG_CAP = 250 * 1000 * 1000; // per user; must match IMG_CAP() in firestore.rules
 const MAX_IMAGE_BYTES = 700 * 1024; // base64 grows it by a third; docs cap at 1 MB
 const imgUrls = new Map();          // id -> Promise<blob URL | null>
 
@@ -1384,15 +1444,40 @@ async function uploadImage(blob) {
     toast("That image is too big to save (over 700 KB after shrinking).", true);
     return null;
   }
+  let data = null;
   try {
-    const fb = Store.fb();
-    const ref = fb.api.doc(fb.api.collection(fb.db, "users", fb.uid, "img"));
-    await fb.api.setDoc(ref, { type: blob.type || "image/webp", data: await blobToBase64(blob), t: fb.api.serverTimestamp() });
+    const fb = Store.fb(), api = fb.api;
+    data = await blobToBase64(blob);
+    const ref = api.doc(api.collection(fb.db, "users", fb.uid, "img"));
+    // The image and its line in the user's image-space count go in one batch:
+    // the rules (firestore.rules) refuse either alone, and refuse a count over IMG_CAP
+    const batch = api.writeBatch(fb.db);
+    batch.set(ref, { type: blob.type || "image/webp", data, t: api.serverTimestamp() });
+    batch.set(usageRef(), { bytes: api.increment(data.length), last: ref.id }, { merge: true });
+    await batch.commit();
     imgUrls.set(ref.id, Promise.resolve(URL.createObjectURL(blob)));
     return IMG_PREFIX + ref.id;
   } catch (e) {
-    toast("Couldn't save the image (" + ((e && e.code) || "error") + "). Try again.", true);
+    if (e && e.code === "permission-denied" && data && await overImageCap(data.length)) {
+      toast("You've used all " + IMG_CAP / 1e6 + " MB of image space, so this image wasn't saved.", true, 0);
+    } else {
+      toast("Couldn't save the image (" + ((e && e.code) || "error") + "). Try again.", true);
+    }
     return null;
+  }
+}
+
+function usageRef() {
+  const fb = Store.fb();
+  return fb.api.doc(fb.db, "users", fb.uid, "meta", "usage");
+}
+
+async function overImageCap(adding) {
+  try {
+    const snap = await Store.fb().api.getDoc(usageRef());
+    return snap.exists() && snap.data().bytes + adding > IMG_CAP;
+  } catch (e) {
+    return false;
   }
 }
 
@@ -3280,7 +3365,7 @@ import {
 } from "https://www.gstatic.com/firebasejs/11.6.0/firebase-auth.js";
 import {
   initializeFirestore, persistentLocalCache, persistentMultipleTabManager,
-  doc, collection, getDoc, setDoc, deleteDoc, onSnapshot, serverTimestamp
+  doc, collection, getDoc, setDoc, deleteDoc, onSnapshot, serverTimestamp, writeBatch, increment
 } from "https://www.gstatic.com/firebasejs/11.6.0/firebase-firestore.js";
 
 const firebaseConfig = {"projectId":"todocal-20b2e","appId":"1:334382067634:web:47e42e72123745e8873eab","storageBucket":"todocal-20b2e.firebasestorage.app","apiKey":"AIzaSyBcApy2ARZc8f6JpATI4vHiZ1wVKGOvAKw","authDomain":"todocal-20b2e.firebaseapp.com","messagingSenderId":"334382067634","measurementId":"G-XXZJP2TCZK","projectNumber":"334382067634","version":"2"};
@@ -3294,7 +3379,7 @@ try {
 } catch (e) {
   db = initializeFirestore(app, {});
 }
-const api = { doc, collection, getDoc, setDoc, deleteDoc, onSnapshot, serverTimestamp, signOut };
+const api = { doc, collection, getDoc, setDoc, deleteDoc, onSnapshot, serverTimestamp, writeBatch, increment, signOut };
 
 const EMAIL_KEY = "todocal:signin-email";
 const loading = document.getElementById("loading");

@@ -8,11 +8,13 @@ test.beforeEach(async ({page})=>{
     if (path==='/') return route.fulfill({contentType:'text/html',body:fs.readFileSync('public/index.html','utf8').split('<script type="module">')[0]})
     if (path.endsWith('store-firebase.js')) return route.fulfill({contentType:'text/javascript',body:fs.readFileSync('public/new/js/store-firebase.js','utf8')+`
       window.fbResolve({uid:'test',api:{
-        doc:(db,user,uid,coll,id)=>({id:id||crypto.randomUUID()}),
+        doc:(db,user,uid,coll,id)=>({id:id||crypto.randomUUID().replaceAll('-','')}),
         collection:()=>({}),serverTimestamp:()=>0,getDocs:async()=>[],
         onSnapshot:(ref,opts,fn)=>fn({metadata:{},docs:Object.keys(localStorage).filter(id=>id.startsWith('v2:')).map(id=>({id,data:()=>({v:localStorage.getItem(id)})}))}),
         setDoc:async({id},v)=>localStorage.setItem(id,v.v??JSON.stringify(v)),
         deleteDoc:async({id})=>localStorage.removeItem(id),
+        increment:n=>n,
+        writeBatch:()=>{const ops=[];return {set:({id},v)=>ops.push(()=>localStorage.setItem(id,v.v??JSON.stringify(v))),delete:({id})=>ops.push(()=>localStorage.removeItem(id)),commit:async()=>ops.forEach(f=>f())}},
         getDoc:async({id})=>({exists:()=>true,data:()=>JSON.parse(localStorage.getItem(id))})
       }})
     `})
@@ -126,6 +128,37 @@ test('images, crop, theme and navigation',async({page:p})=>{
   await p.evaluate(()=>Store.flushAll())
   await p.reload()
   await expect(img).toBeVisible()
+})
+test('a deleted image is removed from storage at the next start',async({page:p})=>{
+  const buffer=await p.screenshot()
+  const click=title=>p.locator('[title="'+title+'"]:visible').first().click()
+  await click('Expand Doc')
+  async function upload(){
+    const pending=p.waitForEvent('filechooser')
+    await click('Add image')
+    await (await pending).setFiles({name:'image.png',mimeType:'image/png',buffer})
+  }
+  const imageDocs=()=>p.evaluate(()=>Object.keys(localStorage).filter(k=>/^\{"type":"image/.test(localStorage.getItem(k)||'')))
+  await upload()
+  await expect.poll(async()=>(await imageDocs()).length).toBe(1)
+  await click('Vision Board')
+  await upload()
+  await expect.poll(async()=>(await imageDocs()).length).toBe(2)
+  await click('Notes')
+  const ids=await imageDocs()
+  await p.locator('.doc .ProseMirror').click()
+  await p.keyboard.press('Control+a')
+  await p.keyboard.press('Delete')
+  await expect(p.locator('.doc figure img')).toHaveCount(0)
+  await p.evaluate(()=>Store.flushAll())
+  const orphans=await p.evaluate(()=>JSON.parse(localStorage.getItem('todocal:img-orphans')))
+  expect(orphans).toHaveLength(1)
+  expect(ids).toContain(orphans[0])
+  expect(await p.evaluate(id=>localStorage.getItem(id),orphans[0])).not.toBeNull()
+  await p.reload()
+  await expect.poll(()=>p.evaluate(id=>localStorage.getItem(id),orphans[0]),{timeout:10000}).toBeNull()
+  expect(await p.evaluate(()=>localStorage.getItem('todocal:img-orphans'))).toBeNull()
+  expect(await p.evaluate(id=>localStorage.getItem(id),ids.find(id=>id!==orphans[0]))).not.toBeNull()
 })
 test('new lines, legacy data and reload',async({page:p})=>{
   const k=p.keyboard

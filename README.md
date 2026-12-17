@@ -101,5 +101,6 @@ firebase deploy
 ## Privacy & Data
 
 - **Per-user isolation**: `firestore.rules` restricts every read and write to the signed-in owner (`request.auth.uid == uid` with verified email).
+- **Per-user limits**: The rules cap each user at 250 MB of images and 1,000 notes per collection, using counters in `users/{uid}/meta` that every image or note create/delete must update in the same batch. Images no longer used by any note are deleted the next time the app opens.
 - **Offline persistence**: Uses Firestore's multi-tab IndexedDB cache so edits remain available offline and sync automatically on reconnect.
 - **Full export**: Export your entire workspace (notes, calendar, whiteboards, and embedded images) to a single `.json` file from **Settings → Export**.

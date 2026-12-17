@@ -51,7 +51,7 @@ import {
 } from "https://www.gstatic.com/firebasejs/11.6.0/firebase-auth.js";
 import {
   initializeFirestore, persistentLocalCache, persistentMultipleTabManager,
-  doc, collection, getDoc, getDocs, setDoc, deleteDoc, onSnapshot, serverTimestamp, writeBatch
+  doc, collection, getDoc, getDocs, setDoc, deleteDoc, onSnapshot, serverTimestamp, writeBatch, increment
 } from "https://www.gstatic.com/firebasejs/11.6.0/firebase-firestore.js";
 
 const firebaseConfig = {"projectId":"todocal-20b2e","appId":"1:334382067634:web:47e42e72123745e8873eab","storageBucket":"todocal-20b2e.firebasestorage.app","apiKey":"AIzaSyBcApy2ARZc8f6JpATI4vHiZ1wVKGOvAKw","authDomain":"todocal-20b2e.firebaseapp.com","messagingSenderId":"334382067634","measurementId":"G-XXZJP2TCZK","projectNumber":"334382067634","version":"2"};
@@ -63,7 +63,7 @@ try {
 } catch (e) {
   db = initializeFirestore(app, {});
 }
-const api = { doc, collection, getDoc, getDocs, setDoc, deleteDoc, onSnapshot, serverTimestamp, writeBatch, signOut };
+const api = { doc, collection, getDoc, getDocs, setDoc, deleteDoc, onSnapshot, serverTimestamp, writeBatch, increment, signOut };
 
 const EMAIL_KEY = "todocal:signin-email";
 const loading = document.getElementById("loading");
