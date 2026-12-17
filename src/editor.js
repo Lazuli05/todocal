@@ -4,6 +4,7 @@ import { TaskList, TaskItem } from '@tiptap/extension-list'
 import { TableKit } from '@tiptap/extension-table'
 import TextAlign from '@tiptap/extension-text-align'
 import { Color, TextStyle } from '@tiptap/extension-text-style'
+import { BubbleMenu } from '@tiptap/extension-bubble-menu'
 import { Plugin, TextSelection } from '@tiptap/pm/state'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
 import { Bold, Italic, Underline, Strikethrough, List, ListOrdered, ListChecks, AlignCenter, AlignLeft, AlignRight, ImagePlus, Table2, AtSign, RemoveFormatting, Minus, ChevronRight, Heading1, Heading2, Heading3, Palette, Undo2, Redo2, Ellipsis } from 'lucide'
@@ -184,6 +185,34 @@ function legacy(html) {
   }
   return t.innerHTML
 }
+function chooseColor(ed) {
+  const d=dialog('Text color')
+  field(d,'color',ed.getAttributes('textStyle').color||'#639afb',v=>ed.commands.setColor(v))
+  button(d,'Default','Default',()=>{ d.close(); ed.chain().focus().unsetColor().run() })
+}
+const selectionActions=[
+  [Bold,'Bold','toggleBold','bold'],[Italic,'Italic','toggleItalic','italic'],[Underline,'Underline','toggleUnderline','underline'],[Strikethrough,'Strike','toggleStrike','strike'],
+  [Palette,'Text color',chooseColor],[RemoveFormatting,'Clear formatting','unsetAllMarks']
+]
+function selectionBar(editor) {
+  const bar=el(null,'div','selectionBar')
+  bar.setAttribute('role','toolbar')
+  bar.setAttribute('aria-label','Format selection')
+  for (const [icon,title,cmd,mark] of selectionActions) {
+    const b=button(bar,icon,title,()=>{
+      const ed=editor()
+      if (typeof cmd==='string') ed.chain().focus()[cmd]().run()
+      else cmd(ed)
+    })
+    b.onmousedown=e=>e.preventDefault()
+    if (mark) b.dataset.mark=mark
+  }
+  bar.update=ed=>bar.querySelectorAll('[data-mark]').forEach(b=>b.classList.toggle('active',ed.isActive(b.dataset.mark)))
+  return bar
+}
+function hasSelectedText({editor,state,from,to}) {
+  return editor.isEditable&&editor.view.hasFocus()&&state.selection instanceof TextSelection&&!state.selection.empty&&state.doc.textBetween(from,to).trim().length>0
+}
 export function edit(parent,html,save) {
   const host=el(parent,'div','editor')
   const tools=parent.closest('section').querySelector('.tools')
@@ -192,12 +221,14 @@ export function edit(parent,html,save) {
     const source=await picture(file)
     if (source&&!ed.isDestroyed) ed.chain().focus().insertContent({type:'picture',attrs:{source}}).run()
   }
+  const bar=mobile.matches?null:selectionBar(()=>ed)
+  const floatingBar=bar?[BubbleMenu.configure({element:bar,appendTo:()=>document.body,shouldShow:hasSelectedText,options:{strategy:'fixed',placement:'top',offset:8,flip:true,shift:{padding:8}}})]:[]
   const ed=host.editor=new Editor({
     element:host,content:legacy(html),
-    extensions:[StarterKit.configure({heading:{levels:[1,2,3,4,5,6]},link:false}),TaskList,TaskItem.configure({nested:true}),TextAlign.configure({types:['heading','paragraph']}),TextStyle,Color,TableKit.configure({table:{resizable:true,cellMinWidth:42}}),Picture,Reference,Controls],
+    extensions:[StarterKit.configure({heading:{levels:[1,2,3,4,5,6]},link:false}),TaskList,TaskItem.configure({nested:true}),TextAlign.configure({types:['heading','paragraph']}),TextStyle,Color,TableKit.configure({table:{resizable:true,cellMinWidth:42}}),Picture,Reference,Controls,...floatingBar],
     enableInputRules:['bold','italic','strike','code','heading','bulletList','orderedList','taskItem','blockquote','codeBlock','reference','controls'],
     onUpdate:({editor})=>save(editor.getHTML()),
-    onFocus:activate,onTransaction:({editor})=>{ if(tools.editor===editor) tools.update?.() },
+    onFocus:activate,onTransaction:({editor})=>{ if(tools.editor===editor) tools.update?.(); bar?.update(editor) },
     editorProps:{
       attributes:{spellcheck:'false'},
       handlePaste(view,e) {
@@ -251,11 +282,7 @@ export function toolbar(tools) {
     [AtSign,'Dates and pages',choose],[ImagePlus,'Add image',ed=>pickImage(ed.insertImage)],[Table2,'Table',table,'table'],
     ...[1,2,3].map((level,i)=>[[Heading1,Heading2,Heading3][i],'Heading '+level,ed=>ed.chain().focus().toggleHeading({level}).run()]),
     ...['left','center','right'].map((align,i)=>[[AlignLeft,AlignCenter,AlignRight][i],'Align '+align,ed=>ed.isActive('picture')?ed.chain().focus().updateAttributes('picture',{align}).run():ed.chain().focus().setTextAlign(align).run()]),
-    [Palette,'Text color',ed=>{
-      const d=dialog('Text color')
-      field(d,'color',ed.getAttributes('textStyle').color||'#639afb',v=>ed.commands.setColor(v))
-      button(d,'Default','Default',()=>{ d.close(); ed.chain().focus().unsetColor().run() })
-    }],
+    [Palette,'Text color',chooseColor],
     [Minus,'Divider','setHorizontalRule'],[RemoveFormatting,'Clear formatting',ed=>ed.chain().focus().unsetAllMarks().clearNodes().unsetTextAlign().run()],
     [Undo2,'Undo','undo'],[Redo2,'Redo','redo']
   ]
