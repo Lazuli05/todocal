@@ -26,6 +26,15 @@ test.beforeEach(async ({page})=>{
   expect(await page.locator('.ProseMirror,input').evaluateAll(nodes=>nodes.every(n=>!n.spellcheck))).toBe(true)
   await page.locator('.doc .ProseMirror').click()
 })
+test('web addresses stay plain text',async({page:p})=>{
+  const k=p.keyboard,doc=p.locator('.doc')
+  await k.type('github.com')
+  await k.press('Enter')
+  await k.type('see https://todocal.ca today ')
+  await expect(doc).toContainText('github.com')
+  await expect(doc).toContainText('https://todocal.ca')
+  await expect(doc.locator('a')).toHaveCount(0)
+})
 test('typing',async({page:p})=>{
   const k=p.keyboard,doc=p.locator('.doc')
   await k.type('- ')
