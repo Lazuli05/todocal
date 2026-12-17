@@ -85,7 +85,6 @@ li[data-checked]>label {align-self:flex-start;height:1.65em}
 input[type=checkbox] {width:1em;height:1em;margin:0;cursor:pointer}
 [data-checked=true]>div>p,.done {text-decoration:line-through;color:var(--muted)}
 .ProseMirror hr {border:none;border-top:1px solid var(--border);margin:1rem 0}
-.ProseMirror a {color:var(--ink)}
 blockquote {padding-left:1rem;border-left:3px solid var(--accent);color:var(--muted)}
 pre,code {background:var(--panel);border-radius:.3rem;padding:.1em .25em}
 pre {white-space:pre-wrap}

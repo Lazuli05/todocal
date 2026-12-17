@@ -194,7 +194,7 @@ export function edit(parent,html,save) {
   }
   const ed=host.editor=new Editor({
     element:host,content:legacy(html),
-    extensions:[StarterKit.configure({heading:{levels:[1,2,3,4,5,6]},link:{openOnClick:false}}),TaskList,TaskItem.configure({nested:true}),TextAlign.configure({types:['heading','paragraph']}),TextStyle,Color,TableKit.configure({table:{resizable:true,cellMinWidth:42}}),Picture,Reference,Controls],
+    extensions:[StarterKit.configure({heading:{levels:[1,2,3,4,5,6]},link:false}),TaskList,TaskItem.configure({nested:true}),TextAlign.configure({types:['heading','paragraph']}),TextStyle,Color,TableKit.configure({table:{resizable:true,cellMinWidth:42}}),Picture,Reference,Controls],
     enableInputRules:['bold','italic','strike','code','heading','bulletList','orderedList','taskItem','blockquote','codeBlock','reference','controls'],
     onUpdate:({editor})=>save(editor.getHTML()),
     onFocus:activate,onTransaction:({editor})=>{ if(tools.editor===editor) tools.update?.() },
