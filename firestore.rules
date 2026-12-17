@@ -1,7 +1,4 @@
 rules_version = '2';
-// Any signed-in user with a verified email (an emailed link or Google) may
-// read and write only their own users/<uid>/ subtree. Everything else is
-// denied, so users never see each other's data.
 service cloud.firestore {
   match /databases/{database}/documents {
     function isOwner(uid) {
@@ -9,18 +6,10 @@ service cloud.firestore {
         && request.auth.uid == uid
         && request.auth.token.email_verified == true;
     }
-    // kv: the old version's notes. kv2: the new version's (/new/), kept
-    // apart so trying the new version never changes the old one.
     function validKv() {
       return request.resource.data.keys().hasOnly(["v", "t"])
         && request.resource.data.v is string;
     }
-    // Note count. users/<uid>/meta/<kv|kv2> counts the notes in that
-    // collection. A note is created or deleted in one batch with a +1/-1 to
-    // the count ("last" names the note), and the count can't pass KV_CAP, so
-    // with Firestore's 1 MB per doc one user holds at most ~1 GB of text per
-    // collection. Saving an existing note doesn't touch the count.
-    // Notes saved before the count existed aren't in it.
     function KV_CAP() { return 1000; }
     function countPath(uid, coll) {
       return /databases/$(database)/documents/users/$(uid)/meta/$(coll);
@@ -54,17 +43,10 @@ service cloud.firestore {
         && noteChanged(uid, coll, request.resource.data.last,
              request.resource.data.n - countBefore(uid, coll));
     }
-    // The count moved by exactly 1 for the note named "last", which this
-    // same batch created (+1) or deleted (-1)
     function noteChanged(uid, coll, key, delta) {
       return (delta == 1 && !exists(kvPath(uid, coll, key)) && existsAfter(kvPath(uid, coll, key)))
           || (delta == -1 && exists(kvPath(uid, coll, key)) && !existsAfter(kvPath(uid, coll, key)));
     }
-    // Image space. users/<uid>/meta/usage counts the bytes (base64 chars) of
-    // every image the user has saved. An image is created or deleted in one
-    // batch with a matching change to the count ("last" names the image), so
-    // the count can't be skipped or faked, and it can't pass IMG_CAP.
-    // Images saved before the count existed aren't in it.
     function IMG_CAP() { return 250 * 1000 * 1000; }
     function usagePath(uid) {
       return /databases/$(database)/documents/users/$(uid)/meta/usage;
@@ -101,8 +83,6 @@ service cloud.firestore {
         && imageChanged(uid, request.resource.data.last,
              request.resource.data.bytes - usedBefore(uid));
     }
-    // The count moved by exactly the size of the image named "last", which
-    // this same batch created or deleted
     function imageChanged(uid, id, delta) {
       return (!exists(imgPath(uid, id)) && existsAfter(imgPath(uid, id))
               && delta == getAfter(imgPath(uid, id)).data.data.size())

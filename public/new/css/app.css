@@ -85,7 +85,6 @@ li[data-checked]>label {align-self:flex-start;height:1.65em}
 input[type=checkbox] {width:1em;height:1em;margin:0;cursor:pointer}
 [data-checked=true]>div>p,.done {text-decoration:line-through;color:var(--muted)}
 .ProseMirror hr {border:none;border-top:1px solid var(--border);margin:1rem 0}
-.ProseMirror a {color:var(--ink)}
 blockquote {padding-left:1rem;border-left:3px solid var(--accent);color:var(--muted)}
 pre,code {background:var(--panel);border-radius:.3rem;padding:.1em .25em}
 pre {white-space:pre-wrap}
@@ -102,7 +101,7 @@ th {background:var(--panel);text-align:left}
 .selectedCell:after,.column-resize-handle {content:'';position:absolute;inset:0;pointer-events:none;background:var(--accent);opacity:.2}
 .column-resize-handle {left:auto;right:-2px;width:4px;opacity:1}
 .resize-cursor {cursor:col-resize}
-.chip {display:inline-flex;font:.85em var(--mono);min-height:0;padding:.15em .4em;vertical-align:baseline}
+.chip {display:inline-flex;font:1em var(--mono);min-height:0;padding:0 .35em;vertical-align:baseline}
 .query {display:block;border-left:2px solid var(--accent);padding-left:.75rem;margin:.4rem 0}
 .refs button {text-align:left;white-space:normal;overflow-wrap:anywhere;width:100%;justify-content:space-between;padding:.2rem .4rem;min-height:1.6rem;font:.93rem var(--mono);color:var(--ink)}
 .refs small {font-family:'Segoe UI',sans-serif;white-space:nowrap;max-width:36%;overflow:hidden;text-overflow:ellipsis}

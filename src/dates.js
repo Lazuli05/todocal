@@ -34,10 +34,16 @@ export function choose(editor) {
   el(d,'h3','','Pages')
   for (const p of pages) button(d,p.name,'Link to '+p.name,()=>add({kind:'page',target:p.id}),'page')
 }
+const http=/^https?:\/\//i
+function web(text) {
+  const [,address,name]=text.trim().match(/^(\S+?)(?:\((.+)\))?$/s)||[]
+  if (/^(https?:\/\/)?(localhost|([\w-]+\.)+[a-z]{2,})(:\d+)?([/?#]\S*)?$/i.test(address)) return {kind:'url',url:http.test(address)?address:'https://'+address,name:name?.trim()||null}
+}
 function isDone(block) {
   return !!(block?.closest?.('li')?.matches('.done,[data-checked=true]') || block?.querySelector('s,strike'))
 }
-function label({kind,target,date,until,time}) {
+function label({kind,target,date,until,time,url,name}) {
+  if (kind==='url') return '↗ '+(name||url.replace(http,'').replace(/\/$/,''))
   if (target) return '↗ '+(pages.find(p=>p.id===target)?.name||'Deleted page')
   if (kind==='@!') {
     if (time) {
@@ -50,13 +56,13 @@ function label({kind,target,date,until,time}) {
 }
 export const Reference=Node.create({
   name:'reference',group:'inline',inline:true,atom:true,
-  addAttributes:()=>Object.fromEntries(['kind','date','until','time','target'].map(k=>[k,{default:null,parseHTML:e=>e.dataset[k]||(k==='kind'?(e.hasAttribute('data-cd')?'@!':'@'):null),renderHTML:a=>a[k]?{['data-'+k]:a[k]}:{}}])),
+  addAttributes:()=>Object.fromEntries(['kind','date','until','time','target','url','name'].map(k=>[k,{default:null,parseHTML:e=>e.dataset[k]||(k==='kind'?(e.hasAttribute('data-cd')?'@!':'@'):null),renderHTML:a=>a[k]?{['data-'+k]:a[k]}:{}}])),
   parseHTML:()=>[{tag:'span[data-kind]'},{tag:'span[data-dt]'},{tag:'span[data-cd]'}],
   renderHTML:({node,HTMLAttributes})=>['span',HTMLAttributes,label(node.attrs)],
   addInputRules() {
     return [pattern,/<([^<>\n]+)>$/].map((find,i)=>new InputRule({find,handler:({state,range,match})=>{
       const target=i&&pages.find(p=>p.name.toLowerCase()===match[1].trim().toLowerCase())
-      const attrs=i?target&&{kind:'page',target:target.id}:token(match)
+      const attrs=i?target?{kind:'page',target:target.id}:web(match[1]):token(match)
       if (!attrs) return null
       state.tr.replaceWith(range.from,range.to,[this.type.create(attrs),state.schema.text(' ')])
     }}))
@@ -64,7 +70,7 @@ export const Reference=Node.create({
   addNodeView:()=>({node})=>{
     const a=node.attrs, dom=el(null,'span','token')
     dom.contentEditable='false'
-    const b=button(dom,label(a),a.target?'Open page':fmtDay(a.date),()=>a.target?openPage(pages.find(p=>p.id===a.target)):openDate(a.date),'chip')
+    const b=button(dom,label(a),a.url||(a.target?'Open page':fmtDay(a.date)),()=>a.url?http.test(a.url)&&window.open(a.url,'_blank','noopener'):a.target?openPage(pages.find(p=>p.id===a.target)):openDate(a.date),'chip')
     if (a.kind==='@@') references(el(dom,'span','refs query'),a.date,a.until||a.date)
     if (a.kind==='@!') {
       b.update=()=>{

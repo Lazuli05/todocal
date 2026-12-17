@@ -1,12 +1,10 @@
 "use strict";
 
 const KV = "kv2";
-const NOTE_CAP = 1000; // per user; must match KV_CAP() in firestore.rules
+const NOTE_CAP = 1000;
 const OLD_KV = "kv";
 
-let fbResolve;
-window.fbReady = new Promise((r) => { fbResolve = r; });
-window.fbResolve = (v) => fbResolve(v);
+window.fbReady = new Promise((r) => { window.fbResolve = r; });
 
 const Store = (() => {
   const mem = new Map();
@@ -14,13 +12,13 @@ const Store = (() => {
   const inflight = new Set();
   const dirty = new Set();
   const failed = new Set();
-  const remote = new Set(); // keys the server has, so a save knows create from update
+  const remote = new Set();
   const remoteListeners = new Set();
   const changeListeners = new Set();
   const WRITE_DELAY = 1000;
   let fb = null;
   let lastError = "";
-  let synced = false; // loaded from the server, not just this browser's copy
+  let synced = false;
 
   function notify(set, k) { set.forEach((fn) => fn(k)); }
 
@@ -41,16 +39,12 @@ const Store = (() => {
     return fb.api.doc(fb.db, "users", fb.uid, "meta", KV);
   }
 
-  function isBusy(k) {
-    return timers.has(k) || inflight.has(k) || failed.has(k);
-  }
-
-  function ref(k, coll) {
-    return fb.api.doc(fb.db, "users", fb.uid, coll || KV, k);
+  function ref(k) {
+    return fb.api.doc(fb.db, "users", fb.uid, KV, k);
   }
 
   function explain(e, k) {
-    const code = e && e.code;
+    const code = e?.code;
     if (code === "invalid-argument") {
       return k.startsWith(V2 + "vision")
         ? "This board is too big to save (over 1 MB). Delete some text boxes."
@@ -63,10 +57,6 @@ const Store = (() => {
     return "Changes couldn't be saved (" + (code || "error") + "). Retrying on your next edit.";
   }
 
-  // Saving a note the server already has is a plain write. Creating or
-  // deleting one goes in one batch with a +1/-1 to the user's note count:
-  // the rules (firestore.rules) refuse either alone, and refuse a count over
-  // NOTE_CAP
   async function write(k, v) {
     const { setDoc, writeBatch, increment, serverTimestamp } = fb.api;
     const had = remote.has(k);
@@ -81,8 +71,6 @@ const Store = (() => {
     else remote.add(k);
   }
 
-  // After a refusal: ask the server whether it has the note (another tab or
-  // device may have created or deleted it). True if that changed our belief.
   async function recheck(k) {
     try {
       const has = (await fb.api.getDoc(ref(k))).exists();
@@ -90,7 +78,7 @@ const Store = (() => {
       if (has) remote.add(k);
       else remote.delete(k);
       return true;
-    } catch (e) {
+    } catch {
       return false;
     }
   }
@@ -100,7 +88,7 @@ const Store = (() => {
     try {
       const snap = await fb.api.getDoc(countRef());
       return snap.exists() && snap.data().n >= NOTE_CAP;
-    } catch (e) {
+    } catch {
       return false;
     }
   }
@@ -115,11 +103,11 @@ const Store = (() => {
     inflight.add(k);
     setStatus();
     try {
-      const v = mem.has(k) ? mem.get(k) : null;
+      const v = mem.get(k) ?? null;
       try {
         await write(k, v);
       } catch (e) {
-        if (!(e && e.code === "permission-denied" && await recheck(k))) throw e;
+        if (!(e?.code === "permission-denied" && await recheck(k))) throw e;
         await write(k, v);
       }
       failed.delete(k);
@@ -129,7 +117,7 @@ const Store = (() => {
       }
     } catch (e) {
       failed.add(k);
-      lastError = e && e.code === "permission-denied" && await atNoteCap(k)
+      lastError = e?.code === "permission-denied" && await atNoteCap(k)
         ? "You've reached the limit of " + NOTE_CAP + " notes, so new ones aren't saving. Delete some to make room."
         : explain(e, k);
       toast(lastError, true, 0);
@@ -150,37 +138,25 @@ const Store = (() => {
     return Promise.all([...new Set([...timers.keys(), ...failed])].map(flush));
   }
 
-  function writeMany(entries) {
-    return Promise.all(entries.map(([k, v]) => write(k, v)));
-  }
-
-  async function readOld() {
-    const { getDocs, collection } = fb.api;
-    const snap = await getDocs(collection(fb.db, "users", fb.uid, OLD_KV));
-    const out = [];
-    snap.forEach((d) => {
-      const v = d.data().v;
-      if (typeof v === "string") out.push([d.id, v]);
-    });
-    return out;
-  }
-
   async function copyFromOldIfEmpty() {
     if (mem.size) return;
-    let old;
+    const { getDocs, collection } = fb.api;
+    const old = [];
     try {
-      old = await readOld();
-    } catch (e) {
+      (await getDocs(collection(fb.db, "users", fb.uid, OLD_KV))).forEach((d) => {
+        if (typeof d.data().v === "string") old.push([d.id, d.data().v]);
+      });
+    } catch {
       return;
     }
     if (!old.length) return;
     old.forEach(([k, v]) => mem.set(k, v));
     try {
-      await writeMany(old);
+      await Promise.all(old.map(([k, v]) => write(k, v)));
       toast("Started from a copy of your notes in the old version. Changes here don't touch the old version.", false, 12000);
     } catch (e) {
       lastError = explain(e, "");
-      toast("Copied your notes from the old version, but couldn't save the copy yet (" + ((e && e.code) || "error") + "). Reload to try again.", true, 0);
+      toast("Copied your notes from the old version, but couldn't save the copy yet (" + (e?.code || "error") + "). Reload to try again.", true, 0);
     }
   }
 
@@ -204,7 +180,7 @@ const Store = (() => {
         else copyFromOldIfEmpty().then(resolve);
       };
       const slow = setTimeout(() => {
-        if (cached && cached.size) {
+        if (cached?.size) {
           start(cached, true);
           toast("Offline: showing the copy saved in this browser. Edits save when you reconnect.", false, 8000);
         } else {
@@ -224,7 +200,7 @@ const Store = (() => {
             else remote.add(k);
           }
           if (!synced && !snap.metadata.fromCache) synced = true;
-          if (isBusy(k)) return;
+          if (timers.has(k) || inflight.has(k) || failed.has(k)) return;
           if (ch.type === "removed") {
             if (!mem.has(k)) return;
             mem.delete(k);
@@ -280,7 +256,7 @@ const Store = (() => {
     flushAll,
     synced() { return synced; },
     isIdle() { return !timers.size && !inflight.size && !failed.size; },
-    get(k) { return mem.has(k) ? mem.get(k) : null; },
+    get(k) { return mem.get(k) ?? null; },
     set(k, v) {
       if (mem.get(k) === v) return;
       noteDroppedImages(mem.get(k), v);
@@ -303,13 +279,13 @@ const Store = (() => {
 })();
 
 const IMG_PREFIX = "fbimg:";
-const IMG_CAP = 250 * 1000 * 1000; // per user; must match IMG_CAP() in firestore.rules
+const IMG_CAP = 250 * 1000 * 1000;
 const MAX_IMAGE_BYTES = 700 * 1024;
 const imgUrls = new Map();
 
 function dataUrlToBlob(url) {
   const [head, body] = url.split(",");
-  const type = (head.match(/data:([^;]+)/) || [])[1] || "application/octet-stream";
+  const type = head.match(/data:([^;]+)/)?.[1] || "application/octet-stream";
   const bin = atob(body);
   const bytes = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
@@ -358,8 +334,6 @@ async function uploadImage(blob) {
     const fb = Store.fb(), api = fb.api;
     data = await blobToBase64(blob);
     const ref = api.doc(api.collection(fb.db, "users", fb.uid, "img"));
-    // The image and its line in the user's image-space count go in one batch:
-    // the rules (firestore.rules) refuse either alone, and refuse a count over IMG_CAP
     const batch = api.writeBatch(fb.db);
     batch.set(ref, { type: blob.type || "image/webp", data, t: api.serverTimestamp() });
     batch.set(usageRef(), { bytes: api.increment(data.length), last: ref.id }, { merge: true });
@@ -367,10 +341,10 @@ async function uploadImage(blob) {
     imgUrls.set(ref.id, Promise.resolve(URL.createObjectURL(blob)));
     return IMG_PREFIX + ref.id;
   } catch (e) {
-    if (e && e.code === "permission-denied" && data && await overImageCap(data.length)) {
+    if (e?.code === "permission-denied" && data && await overImageCap(data.length)) {
       toast("You've used all " + IMG_CAP / 1e6 + " MB of image space, so this image wasn't saved.", true, 0);
     } else {
-      toast("Couldn't save the image (" + ((e && e.code) || "error") + "). Try again.", true);
+      toast("Couldn't save the image (" + (e?.code || "error") + "). Try again.", true);
     }
     return null;
   }
@@ -385,14 +359,11 @@ async function overImageCap(adding) {
   try {
     const snap = await Store.fb().api.getDoc(usageRef());
     return snap.exists() && snap.data().bytes + adding > IMG_CAP;
-  } catch (e) {
+  } catch {
     return false;
   }
 }
 
-// Deleting images. An image whose last reference leaves a note (deleted,
-// cut, a page removed) is remembered in this browser, and deleted at the next
-// start if no note uses it then: waiting keeps Undo working for this visit.
 const ORPHANS_KEY = "todocal:img-orphans";
 const IMG_REF = /fbimg:([A-Za-z0-9]+)/g;
 
@@ -402,14 +373,14 @@ function imageIds(v, into) {
 }
 
 function loadOrphans() {
-  try { return new Set(JSON.parse(localStorage.getItem(ORPHANS_KEY)) || []); } catch (e) { return new Set(); }
+  try { return new Set(JSON.parse(localStorage.getItem(ORPHANS_KEY)) || []); } catch { return new Set(); }
 }
 
 function saveOrphans(ids) {
   try {
     if (ids.size) localStorage.setItem(ORPHANS_KEY, JSON.stringify([...ids]));
     else localStorage.removeItem(ORPHANS_KEY);
-  } catch (e) {}
+  } catch {}
 }
 
 function noteDroppedImages(before, after) {
@@ -422,23 +393,15 @@ function noteDroppedImages(before, after) {
   saveOrphans(orphans);
 }
 
-function forgetOrphan(id) {
-  const orphans = loadOrphans();
-  orphans.delete(id);
-  saveOrphans(orphans);
-}
-
 async function sweepImages() {
   const orphans = loadOrphans();
-  // Only against the server's copy of the notes, never a stale offline one
   if (!orphans.size || !Store.synced() || !navigator.onLine) return;
   const used = new Set();
   Store.keys().forEach((k) => imageIds(Store.get(k), used));
   const fb = Store.fb(), api = fb.api;
   try {
-    // The old version (/old/) keeps its own copy of the notes, sharing images
     if ([...orphans].some((id) => !used.has(id))) {
-      const old = await api.getDocs(api.collection(fb.db, "users", fb.uid, "kv"));
+      const old = await api.getDocs(api.collection(fb.db, "users", fb.uid, OLD_KV));
       old.forEach((d) => imageIds(d.data().v, used));
     }
     for (const id of orphans) {
@@ -446,7 +409,6 @@ async function sweepImages() {
         const ref = api.doc(fb.db, "users", fb.uid, "img", id);
         const snap = await api.getDoc(ref);
         if (snap.exists()) {
-          // With its line in the image-space count, as the rules require
           const batch = api.writeBatch(fb.db);
           batch.delete(ref);
           batch.set(usageRef(), { bytes: api.increment(-snap.data().data.length), last: id }, { merge: true });
@@ -454,11 +416,11 @@ async function sweepImages() {
         }
         imgUrls.delete(id);
       }
-      forgetOrphan(id);
+      const left = loadOrphans();
+      left.delete(id);
+      saveOrphans(left);
     }
-  } catch (e) {
-    // Whatever is left is tried again at the next start
-  }
+  } catch {}
 }
 
 async function signOutNow() {
