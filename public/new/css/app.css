@@ -250,3 +250,6 @@ section[data-mode=Calendar] {container-type:size}
   .previewLines span {display:none}
   .day:has(.previewLines b) strong {text-decoration:underline solid var(--accent) 2px}
 }
+.selectionBar {position:fixed;top:0;left:0;display:flex;gap:.1rem;padding:.2rem;border:1px solid var(--border);border-radius:.7rem;background:var(--side);color:var(--fg);box-shadow:0 8px 28px #0003;z-index:30}
+.selectionBar button {padding:.4rem;border-radius:.5rem}
+.selectionBar button:nth-of-type(5) {margin-left:.3rem}
