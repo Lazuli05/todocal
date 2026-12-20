@@ -110,7 +110,8 @@ th {background:var(--panel);text-align:left}
 .month {position:relative;color:var(--fg);font-weight:600;padding:.42rem .55rem;border-radius:.4rem;text-align:center}
 .month:is(:hover,:focus-within) {background:var(--panel)}
 .today {margin-left:auto;font-size:.88rem}
-article {scroll-margin-top:3.6rem;display:flex;gap:1.25rem;border-bottom:1px solid var(--line);min-height:calc((100dvh - 7rem)/7);padding:1rem}
+.back {color:var(--ink);gap:.25rem}
+article {display:flex;gap:1.25rem;border-bottom:1px solid var(--line);min-height:calc((100dvh - 7rem)/7);padding:1rem}
 .stamp {text-align:center;color:var(--muted);font-size:.77rem;text-transform:uppercase;letter-spacing:.08em}
 .stamp:disabled {display:block;align-self:flex-start;opacity:1;background:none;pointer-events:none;padding:0;min-width:0!important}
 .stamp strong {display:grid;place-items:center;font:500 1.2rem var(--mono);border-radius:50%;width:2.25rem;height:2.25rem}
@@ -120,7 +121,7 @@ article {scroll-margin-top:3.6rem;display:flex;gap:1.25rem;border-bottom:1px sol
 .entries:has(.refs:not(:empty))>.editor {flex:none}
 .entries .ProseMirror {min-height:1.65rem}
 .entries .refs:not(:empty) {margin-top:.3rem}
-@container (max-width:26rem) {.week {padding:.5rem .2rem;gap:0;font-size:.85rem} article {padding:.8rem .35rem}}
+@container (max-width:26rem) {.week {padding:.5rem .2rem;gap:0;font-size:.85rem} article {padding:.8rem .35rem} .back span {display:none}}
 @container (max-width:19rem) {.week {flex-wrap:wrap}.today {display:none}}
 .whiteboard {position:relative;overflow:clip;outline:none;background-image:radial-gradient(var(--border) 1px,transparent 1px);cursor:grab;touch-action:none}
 .world,.box,.shaft,.photo img {position:absolute;transform-origin:0 0}
@@ -200,18 +201,22 @@ section[data-mode=Calendar] {container-type:size}
 .calendarZoom span {width:3.3rem;text-align:center}
 .calendarZoom+.tools[hidden]+button {margin-left:auto}
 .calendarZoom button:disabled {opacity:.3;background:none}
-.calendar:not([data-zoom=detail]) {display:flex;flex-direction:column;overflow:hidden}
+.calendar {display:flex;flex-direction:column;overflow:hidden}
 .calendar .week {flex:none}
-.calendar .days {min-height:0;flex:1}
-[data-zoom=week] .days {display:grid;grid-template-rows:repeat(7,minmax(0,1fr))}
+.calendar .days {position:relative;min-height:0;flex:1;overflow:auto;overscroll-behavior:contain;overflow-anchor:none}
+.calendar:not([data-zoom=detail]) .days {scrollbar-width:none}
+.calendar:not([data-zoom=detail]) .days::-webkit-scrollbar {display:none}
+[data-zoom=week] .days {display:grid;grid-auto-rows:calc(100% / 7)}
 [data-zoom=week] article {min-height:0;min-width:0;padding:.4rem .75rem;gap:.8rem;align-items:center}
-[data-zoom=week] .entries {max-height:100%;overflow:auto;overscroll-behavior:contain;padding-left:.8rem;cursor:text}
+[data-zoom=week] .entries {max-height:100%;overflow:auto;padding-left:.8rem;cursor:text}
 [data-zoom=week] .stamp {flex-direction:column;gap:0;padding:0}
 [data-zoom=week] .stamp strong {font-size:1rem;width:1.8rem;height:1.8rem}
 [data-zoom=week] .entries:has(.refs:not(:empty)) .ProseMirror:not(:focus):has(>p:only-child>br:only-child) {min-height:0;height:0;overflow:hidden}
 [data-zoom=week] .ProseMirror:not(:focus)>p:last-child:not(:only-child):has(>br:only-child) {height:0;overflow:hidden}
 [data-zoom=week] .entries .refs button {min-height:1.55rem}
-[data-zoom=month] .days {display:grid;grid-auto-flow:column;grid-template:repeat(7,minmax(0,1fr)) / 2.6rem repeat(var(--weeks),minmax(0,1fr))}
+.monthGrid {flex:1;min-height:0;display:grid;grid-template:minmax(0,1fr) / 2.6rem minmax(0,1fr)}
+.weekdays {display:grid;grid-template-rows:repeat(7,minmax(0,1fr))}
+[data-zoom=month] .days {display:grid;grid-auto-flow:column;grid-template-rows:repeat(7,minmax(0,1fr));grid-auto-columns:calc(100% / var(--weeks))}
 .weekday {display:grid;place-items:center;font-size:.77rem;text-transform:uppercase;color:var(--muted);background:var(--side)}
 .days .day {display:block;position:relative;border-radius:0;border:solid var(--line);border-width:0 0 1px 1px;min-height:0;min-width:0;overflow:hidden;text-align:left;padding:0;color:var(--fg)}
 .day.outside {color:var(--muted);background:var(--side)}
@@ -224,12 +229,14 @@ section[data-mode=Calendar] {container-type:size}
 .previewLines span {display:block;overflow:hidden;text-overflow:ellipsis;padding:0 .25rem;background:var(--soft);color:var(--ink);margin-bottom:2px;border-radius:3px}
 .previewLines .done {color:var(--muted);background:var(--side)}
 @container (aspect-ratio > 1/1) {
-  [data-zoom=week] .days {grid-template: minmax(0,1fr) / repeat(7,minmax(0,1fr))}
+  [data-zoom=week] .days {grid-auto-flow:column;grid-template-rows:minmax(0,1fr);grid-auto-columns:calc(100% / 7)}
   [data-zoom=week] article {flex-direction:column;align-items:stretch;padding:.55rem .4rem;gap:.5rem;border-right:1px solid var(--line)}
   [data-zoom=week] .entries {min-height:0;padding:0}
   [data-zoom=week] .refs button {flex-direction:column;align-items:start}
   [data-zoom=week] .refs small {max-width:100%}
-  [data-zoom=month] .days {grid-auto-flow:row;grid-template:2rem repeat(var(--weeks),minmax(0,1fr)) / repeat(7,minmax(0,1fr))}
+  .monthGrid {grid-template:2rem minmax(0,1fr) / minmax(0,1fr)}
+  .weekdays {grid-template:none / repeat(7,minmax(0,1fr))}
+  [data-zoom=month] .days {grid-auto-flow:row;grid-template-rows:none;grid-template-columns:repeat(7,minmax(0,1fr));grid-auto-rows:calc(100% / var(--weeks))}
 }
 @container (width < 48rem) {
   .calendarZoom+.tools>button:nth-of-type(n+5):not(.overflow) {display:none}

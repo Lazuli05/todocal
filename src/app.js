@@ -1,4 +1,4 @@
-import { createElement, PanelLeft, Settings, Plus, FileText, CalendarDays, PanelsTopLeft, Minus, Trash2, Maximize2, Minimize2, ChevronLeft, ChevronRight, X, ArrowLeftRight, Download } from 'lucide'
+import { createElement, PanelLeft, Settings, Plus, FileText, CalendarDays, PanelsTopLeft, Minus, Trash2, Maximize2, Minimize2, ChevronLeft, ChevronRight, ArrowLeft, X, ArrowLeftRight, Download } from 'lucide'
 import { edit, toolbar, dispose } from './editor'
 import { board } from './board'
 import { refresh, references } from './dates'
@@ -57,7 +57,7 @@ const main = $('main'), side = $('aside'), nav = $('nav')
 const dock=el(document.body,'div','dock')
 let phoneMode
 export let pages, page
-let anchor=today(), level=Number(Local.get('calendarZoom'))||0, solo, temporary, moving
+let anchor=today(), view=null, fromMonth=false, level=Number(Local.get('calendarZoom'))||0, solo, temporary, moving
 export function key(p,mode) {
   const base = p.type==='planner' ? MAIN_NOTES_KEY : V2+(p.storageKey||p.id)
   return (mode==='Whiteboard') === (p.type==='vision') ? base : base+':extra'
@@ -189,7 +189,11 @@ export function openPage(p,mode) {
 }
 export function openDate(date) {
   anchor=parseKey(date)
-  if (level===2) level=1
+  view=null
+  if (level===2) {
+    level=1
+    fromMonth=true
+  }
   if (!$('.calendar')||$('.calendar').closest('section').hidden) openPage(page,'Calendar')
   else calendar($('.calendar'))
   if (mobile.matches) showMode('Calendar')
@@ -245,6 +249,7 @@ function quickTask() {
 }
 function calendar(body) {
   dispose(body)
+  body.observer?.disconnect()
   body.replaceChildren()
   const pane=body.parentNode, tools=pane.querySelector('.tools')
   const monthly=level===2, unit=monthly?'month':'week'
@@ -254,73 +259,290 @@ function calendar(body) {
   zoom.replaceChildren()
   const change=n=>{
     level+=n
+    fromMonth=false
     Local.set('calendarZoom',level)
     if (level<2&&!monthly) {
+      const top=topDay()
       body.dataset.zoom=level?'week':'detail'
       zoom.querySelector('span').textContent=level?'Week':'Detail'
       zoom.lastChild.disabled=!level
       for (const stamp of body.querySelectorAll('.stamp')) stamp.disabled=!level
-      body.scrollTop=0
-    } else calendar(body)
-    if (!level) document.getElementById('day-'+keyFor(anchor))?.scrollIntoView({block:'nearest'})
+      controls.querySelector('.back')?.remove()
+      measure()
+      jump(level?getMondayOfWeek(top):anchor)
+    } else {
+      view=null
+      calendar(body)
+    }
   }
   button(zoom,Minus,'Zoom out calendar',()=>change(1)).disabled=monthly
   el(zoom,'span','',['Detail','Week','Month'][level])
   button(zoom,Plus,'Zoom in calendar',()=>change(-1)).disabled=!level
   const controls = el(body,'div','week')
-  const year=anchor.getFullYear(), idx=anchor.getMonth()
-  const week=getMondayOfWeek(monthly?new Date(year,idx,1):anchor)
-  const shift = n=>{
-    anchor=monthly?new Date(year,idx+n,1):addDays(anchor,n*7)
+  if (fromMonth&&!monthly) button(controls,ArrowLeft,'Back to month',()=>{
+    level=2
+    fromMonth=false
+    view=null
     calendar(body)
-  }
+  },'back').append(el(null,'span','','Month'))
   button(controls,ChevronLeft,'Previous '+unit,()=>shift(-1))
-  const last = addDays(week,6)
-  const month = d=>MONTH_SHORT[d.getMonth()]
-  const label = monthly?anchor.toLocaleDateString('en',{month:'long',year:'numeric'}):month(week)+' '+week.getDate()+' – '+(month(last)===month(week)?'':month(last)+' ')+last.getDate()+', '+last.getFullYear()
-  const monthLabel=el(controls,'label','month',label)
-  const go=date=>{
-    if (!monthly) return openDate(date)
-    anchor=parseKey(date)
-    calendar(body)
-  }
+  const monthLabel=el(controls,'label','month')
+  const label=el(monthLabel,'span')
   const picker = field(monthLabel,'date',keyFor(anchor),()=>{})
-  picker.onchange=()=>{ if(picker.value) go(picker.value) }
+  picker.onchange=()=>{ if(picker.value) go(parseKey(picker.value)) }
   picker.setAttribute('aria-label','Choose date')
   picker.onclick=()=>picker.showPicker?.()
   button(controls,ChevronRight,'Next '+unit,()=>shift(1))
-  button(controls,'Today','Go to today',()=>go(keyFor(today())),'today')
-  body.scrollTop=0
-  const days=el(body,'div','days')
+  button(controls,'Today','Go to today',()=>go(today()),'today')
+  let grid=body
   if (monthly) {
-    const weeks=Math.ceil(daysBetween(week,new Date(year,idx+1,1))/7)
-    days.style.setProperty('--weeks',weeks)
-    for (let i=0;i<7;i++) el(days,'span','weekday',DOW_SHORT[(i+1)%7])
-    for (let i=0;i<weeks*7;i++) {
-      const date=addDays(week,i), iso=keyFor(date)
-      const cell=button(days,'',fmtDay(iso),()=>openDate(iso),'day')
-      cell.classList.toggle('outside',date.getMonth()!==idx)
-      cell.classList.toggle('now',iso===keyFor(today()))
-      cell.classList.toggle('chosen',iso===keyFor(anchor))
-      el(cell,'strong','',date.getDate())
-      references(el(cell,'span','refs previewLines'),iso,iso)
+    grid=el(body,'div','monthGrid')
+    const names=el(grid,'div','weekdays')
+    for (let i=0;i<7;i++) el(names,'span','weekday',DOW_SHORT[(i+1)%7])
+  }
+  // The days scroll continuously: whole weeks are added ahead of the scroll position and dropped far behind it
+  const days=el(grid,'div','days')
+  const weeks=[], keep=monthly?26:5
+  let horizontal=false, month=-1, gliding=0, goal=0, frame=0, seen='', chosen=keyFor(anchor)
+  // Month rows are sized so the month being opened fits the view; scrolling keeps that size
+  const fit=first=>days.style.setProperty('--weeks',Math.ceil(daysBetween(getMondayOfWeek(first),new Date(first.getFullYear(),first.getMonth()+1,1))/7))
+  function makeWeek(monday) {
+    const nodes=[]
+    for (let i=0;i<7;i++) {
+      const date=addDays(monday,i), iso=keyFor(date)
+      if (monthly) {
+        const cell=button(null,'',fmtDay(iso),()=>openDate(iso),'day')
+        cell.dataset.month=date.getMonth()
+        cell.dataset.iso=iso
+        cell.classList.toggle('outside',month>=0&&date.getMonth()!==month)
+        cell.classList.toggle('now',iso===keyFor(today()))
+        cell.classList.toggle('chosen',iso===chosen)
+        el(cell,'strong','',date.getDate())
+        references(el(cell,'span','refs previewLines'),iso,iso)
+        nodes.push(cell)
+        continue
+      }
+      const row=el(null,'article',iso===keyFor(today())?'now':'')
+      row.id='day-'+iso
+      row.onfocusin=()=>anchor=date
+      const stamp=button(row,DOW_SHORT[date.getDay()],'Open '+fmtDay(iso),()=>{anchor=date;change(-1)},'stamp')
+      stamp.disabled=!level
+      el(stamp,'strong','',date.getDate())
+      nodes.push(row)
     }
-    return
+    return {monday,nodes}
   }
-  for (let i=0;i<7;i++) {
-    const date=addDays(week,i), iso=keyFor(date)
-    const row=el(days,'article',iso===keyFor(today())?'now':'')
-    row.id='day-'+iso
-    row.onfocusin=()=>anchor=date
-    const stamp=button(row,DOW_SHORT[date.getDay()],'Open '+fmtDay(iso),()=>{anchor=date;change(-1)},'stamp')
-    stamp.disabled=!level
-    el(stamp,'strong','',date.getDate())
-    const area=el(row,'div','entries')
-    const k=CALENDAR_KEY_PREFIX+iso
-    const editor=edit(area,Store.get(k),html=>Store.set(k,html))
-    area.onclick=e=>{ if (e.target===area) editor.commands.focus('end') }
-    references(el(area,'div','refs'),iso,iso,k)
+  // Editors are created once the week is in the page, so they can find their pane
+  function fillWeek(week) {
+    if (monthly) return
+    week.nodes.forEach((row,i)=>{
+      const iso=keyFor(addDays(week.monday,i))
+      const area=el(row,'div','entries')
+      const k=CALENDAR_KEY_PREFIX+iso
+      const editor=edit(area,Store.get(k),html=>Store.set(k,html))
+      area.onclick=e=>{ if (e.target===area) editor.commands.focus('end') }
+      references(el(area,'div','refs'),iso,iso,k)
+    })
   }
+  const pos=()=>horizontal?days.scrollLeft:days.scrollTop
+  const setPos=v=>horizontal?days.scrollLeft=v:days.scrollTop=v
+  const size=()=>horizontal?days.clientWidth:days.clientHeight
+  // Exact, unrounded positions inside the scrolled list, so rows and columns line up with its edge
+  const edge=(n,side)=>n.getBoundingClientRect()[side]-days.getBoundingClientRect()[horizontal?'left':'top']+pos()
+  const start=n=>edge(n,horizontal?'left':'top')
+  const end=n=>edge(n,horizontal?'right':'bottom')
+  const steps=()=>monthly?weeks.map(w=>w.nodes[0]):weeks.flatMap(w=>w.nodes)
+  // Where the loaded days end: unlike the scroll size, this is not stretched to fill the view
+  const total=()=>weeks.length?end(weeks.at(-1).nodes.at(-1)):0
+  const dateOf=node=>{
+    for (const w of weeks) { const i=w.nodes.indexOf(node); if (i>=0) return addDays(w.monday,i) }
+  }
+  function measure() {
+    horizontal=getComputedStyle(days).gridAutoFlow.startsWith('column')
+  }
+  function firstVisible() {
+    const p=pos()
+    return steps().find(n=>end(n)>p+1)
+  }
+  function lastDay() {
+    const p=pos()+size()-1
+    const node=steps().findLast(n=>start(n)<p)
+    return node?dateOf(node):anchor
+  }
+  function topDay() {
+    const node=firstVisible()
+    return node?dateOf(node):anchor
+  }
+  // Keeps whatever is on screen in place while weeks are added or removed before it
+  function steady(fn) {
+    const node=firstVisible(), offset=node?start(node)-pos():0
+    fn()
+    if (node?.isConnected) setPos(start(node)-offset)
+  }
+  function addAfter() {
+    const week=makeWeek(addDays(weeks.at(-1).monday,7))
+    days.append(...week.nodes)
+    weeks.push(week)
+    fillWeek(week)
+  }
+  function addBefore() {
+    steady(()=>{
+      const week=makeWeek(addDays(weeks[0].monday,-7))
+      days.prepend(...week.nodes)
+      weeks.unshift(week)
+      fillWeek(week)
+    })
+  }
+  function drop(week) {
+    for (const node of week.nodes) { dispose(node); node.remove() }
+  }
+  function fill() {
+    if (gliding||!size()) return
+    for (let i=0;i<12&&pos()<size();i++) addBefore()
+    for (let i=0;i<24&&pos()+size()*2>total();i++) addAfter()
+    while (weeks.length>keep) {
+      const first=firstVisible(), index=weeks.findIndex(w=>w.nodes.includes(first))
+      if (index>weeks.length-1-index) steady(()=>drop(weeks.shift()))
+      else drop(weeks.pop())
+    }
+  }
+  function sync() {
+    if (!size()) return
+    const top=topDay()
+    if (monthly) {
+      const p=pos()+size()/2, row=steps().find(n=>end(n)>p)||steps().at(-1)
+      const thursday=addDays(dateOf(row),3)
+      if (thursday.getMonth()!==month) {
+        month=thursday.getMonth()
+        for (const cell of days.children) cell.classList.toggle('outside',Number(cell.dataset.month)!==month)
+        label.textContent=thursday.toLocaleDateString('en',{month:'long',year:'numeric'})
+      }
+      // While gliding to a chosen place, that place stays the one a redraw would return to
+      if (gliding) return
+      view=dateOf(firstVisible())
+      if (anchor.getMonth()!==month||anchor.getFullYear()!==thursday.getFullYear()) anchor=new Date(thursday.getFullYear(),month,1)
+    } else {
+      if (!gliding) {
+        view=top
+        if (anchor<top||anchor>lastDay()) anchor=top
+      }
+      const text=caption(top)
+      if (text!==seen) label.textContent=seen=text
+    }
+    picker.value=keyFor(anchor)
+  }
+  function caption(top) {
+    if (monthly) return top.toLocaleDateString('en',{month:'long',year:'numeric'})
+    const first=level?top:getMondayOfWeek(top), last=addDays(first,6)
+    const short=d=>MONTH_SHORT[d.getMonth()]
+    return short(first)+' '+first.getDate()+' – '+(short(last)===short(first)?'':short(last)+' ')+last.getDate()+', '+last.getFullYear()
+  }
+  function rebuild(monday) {
+    weeks.splice(0).forEach(drop)
+    weeks.push(makeWeek(monday))
+    days.append(...weeks[0].nodes)
+    fillWeek(weeks[0])
+  }
+  // Scrolls so the given day (or the week holding it, in Month) starts at the top or left edge
+  function jump(date,smooth) {
+    const monday=getMondayOfWeek(date)
+    let week=weeks.find(w=>+w.monday===+monday)
+    if (!week) {
+      smooth=false
+      rebuild(monday)
+      week=weeks[0]
+    }
+    const node=monthly?week.nodes[0]:week.nodes[daysBetween(monday,date)]
+    for (let i=0;i<24&&start(node)+size()>total();i++) addAfter()
+    const target=start(node)
+    if (smooth&&Math.abs(target-pos())>1) {
+      clearTimeout(gliding)
+      view=monthly?monday:date
+      const from=pos()
+      goal=target
+      // If the smooth scroll never starts (a background tab, for one), go straight there
+      gliding=setTimeout(()=>{ if (Math.abs(pos()-from)<1) setPos(target); settle() },1200)
+      days.scrollTo({[horizontal?'left':'top']:target,behavior:'smooth'})
+    } else {
+      setPos(target)
+      fill()
+      // Adding weeks before it can leave the day a fraction of a pixel off, so line it up again
+      if (node.isConnected) setPos(start(node))
+      sync()
+    }
+  }
+  function settle() {
+    clearTimeout(gliding)
+    gliding=0
+    fill()
+    sync()
+  }
+  function shift(n) {
+    if (monthly) return openMonth(anchor=new Date(anchor.getFullYear(),anchor.getMonth()+n,1))
+    const top=topDay(), monday=getMondayOfWeek(top)
+    jump(anchor=n<0&&+monday===+top?addDays(monday,-7):n<0?monday:addDays(monday,7),true)
+  }
+  function openMonth(first) {
+    const rows=getComputedStyle(days).getPropertyValue('--weeks')
+    fit(first)
+    // Rows changing height move everything, so the view is first put back where it was
+    const chosenDay=anchor
+    if (getComputedStyle(days).getPropertyValue('--weeks')!==rows) jump(view)
+    anchor=chosenDay
+    jump(first,true)
+  }
+  function go(date) {
+    anchor=date
+    if (monthly) {
+      month=-1
+      chosen=keyFor(date)
+      for (const cell of days.children) cell.classList.toggle('chosen',cell.dataset.iso===chosen)
+      return openMonth(new Date(date.getFullYear(),date.getMonth(),1))
+    }
+    jump(level?getMondayOfWeek(date):date,true)
+  }
+  days.onscroll=()=>{
+    if (reshape()) return
+    if (gliding) return sync()
+    cancelAnimationFrame(frame)
+    frame=requestAnimationFrame(()=>{ if (!reshape()) { fill(); sync() } })
+  }
+  days.addEventListener('scrollend',()=>{ if (gliding&&Math.abs(pos()-goal)<2) settle() })
+  // A mouse wheel scrolls sideways when the days run left to right, unless a day's own entries can still scroll
+  days.onwheel=e=>{
+    if (!horizontal||e.ctrlKey||Math.abs(e.deltaX)>=Math.abs(e.deltaY)) return
+    for (let n=e.target;n&&n!==days;n=n.parentElement) {
+      if (!/auto|scroll/.test(getComputedStyle(n).overflowY)) continue
+      if (e.deltaY>0?n.scrollTop+n.clientHeight<n.scrollHeight-1:n.scrollTop>0) return
+    }
+    e.preventDefault()
+    days.scrollLeft+=e.deltaY*(e.deltaMode===1?16:1)
+  }
+  // A new size can turn the days from rows into columns, so the view is put back on the same day.
+  // Scroll events caused by the change itself are not read as the person scrolling
+  let last=''
+  function reshape() {
+    const shape=days.clientWidth+'x'+days.clientHeight
+    if (shape===last||!days.clientWidth||!days.clientHeight) return false
+    last=shape
+    measure()
+    clearTimeout(gliding)
+    gliding=0
+    jump(view)
+    return true
+  }
+  body.observer=new ResizeObserver(()=>{
+    if (!days.isConnected) return body.observer.disconnect()
+    reshape()
+  })
+  const first=monthly?new Date(anchor.getFullYear(),anchor.getMonth(),1):anchor
+  if (monthly) fit(first)
+  view??=monthly?getMondayOfWeek(first):level?getMondayOfWeek(anchor):anchor
+  rebuild(getMondayOfWeek(view))
+  measure()
+  jump(view)
+  if (!size()) label.textContent=caption(monthly?first:view)
+  body.observer.observe(days)
 }
 function render() {
   const previous=main.querySelector('.doc')
@@ -354,10 +576,7 @@ function render() {
     el(title,'span','',m==='Doc'?page.name:m)
     const tools=el(bar,'div','tools')
     if (mobile.matches) {
-      const b=button(dock,icons[m],m,()=>{
-        showMode(m)
-        if (m==='Calendar'&&!$('.calendar').scrollTop) $('.now')?.scrollIntoView({block:'nearest'})
-      })
+      const b=button(dock,icons[m],m,()=>showMode(m))
       b.dataset.mode=m
       b.append(m)
     } else if (page.modes.length===2||temporary) {
@@ -391,7 +610,6 @@ function render() {
   if (mobile.matches) {
     button(dock,Plus,'Add task',quickTask,'active').append('Task')
     showMode(modes.includes(phoneMode)?phoneMode:modes[0])
-    $('.now')?.scrollIntoView({block:'nearest'})
   }
   refresh()
 }

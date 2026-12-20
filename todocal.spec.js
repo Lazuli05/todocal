@@ -1,6 +1,15 @@
 const { test, expect } = require('@playwright/test')
 const fs = require('fs')
 test.use({channel:'msedge'})
+// Elements of the calendar that are on screen inside its scrolling list of days
+const visible=(p,selector)=>p.locator('.calendar .days').evaluate((d,selector)=>{
+  const box=d.getBoundingClientRect()
+  const nodes=[...d.querySelectorAll(selector)].filter(n=>{
+    const r=n.getBoundingClientRect()
+    return r.bottom>box.top+1&&r.top<box.bottom-1&&r.right>box.left+1&&r.left<box.right-1
+  })
+  return {box:box.toJSON(),rows:nodes.map(n=>n.getBoundingClientRect().toJSON()),first:nodes[0]?.id}
+},selector)
 test.beforeEach(async ({page})=>{
   page.on('pageerror',e=>{ throw e })
   await page.route('**/*',route=>{
@@ -306,10 +315,13 @@ test('calendar zoom, orientation, navigation and entries',async({page:p})=>{
   const click=title=>p.locator('[title="'+title+'"]:visible').first().click()
   const out=()=>click('Zoom out calendar'), closer=()=>click('Zoom in calendar')
   const calendar=p.locator('.calendar')
-  const bounds=async selector=>p.locator(selector).evaluateAll(nodes=>nodes.map(n=>n.getBoundingClientRect().toJSON()))
+  const bounds=async selector=>(await onScreen(selector)).rows
+  const onScreen=selector=>visible(p,selector)
   const checkWeek=async wide=>{
-    const rows=await bounds('article')
+    await p.waitForTimeout(100)
+    const {rows,box}=await onScreen('article')
     expect(rows).toHaveLength(7)
+    expect(Math.abs(rows[0].top-box.top)+Math.abs(rows[0].left-box.left)).toBeLessThan(2)
     expect(rows[6].bottom).toBeLessThanOrEqual(p.viewportSize().height+1)
     expect(rows[6].right).toBeLessThanOrEqual(p.viewportSize().width+1)
     expect(rows[0].y===rows[6].y).toBe(wide)
@@ -328,7 +340,8 @@ test('calendar zoom, orientation, navigation and entries',async({page:p})=>{
   await expect(p.locator('.day.now')).toContainText('Bring a book')
   await p.screenshot({path:'test-results/month-wide.png'})
   await calendar.locator('input[type=date]').fill('2026-08-31')
-  await expect(p.locator('.day')).toHaveCount(42)
+  await expect(p.locator('.month')).toHaveText('August 2026')
+  await expect.poll(async()=>(await bounds('.day')).length).toBe(42)
   await click('Next month')
   await expect(p.locator('.month')).toHaveText('September 2026')
   await click('Previous month')
@@ -338,15 +351,75 @@ test('calendar zoom, orientation, navigation and entries',async({page:p})=>{
   expect(cells[7].y).toBe(cells[0].y)
   await p.setViewportSize({width:375,height:812})
   await p.locator('.dock [title=Calendar]').click()
-  await expect(p.locator('.day')).toHaveCount(42)
+  await expect.poll(async()=>(await bounds('.day')).length).toBe(42)
   await click('Go to today')
   await p.screenshot({path:'test-results/month-phone.png'})
   await p.locator('.day.now').click()
   await checkWeek(false)
+  await expect(p.getByTitle('Back to month')).toBeVisible()
   await expect(p.locator('article.now input')).toBeVisible()
   await p.screenshot({path:'test-results/week-phone.png'})
   await closer()
   await expect(calendar).toHaveAttribute('data-zoom','detail')
+})
+
+test('the zoomed calendar scrolls freely through the weeks and months',async({page:p})=>{
+  const click=title=>p.locator('[title="'+title+'"]:visible').first().click()
+  const label=p.locator('.calendar .month'), days=p.locator('.calendar .days')
+  const firstShown=async selector=>(await visible(p,selector)).first
+  await click('Expand Calendar')
+  await click('Zoom out calendar')
+  await p.setViewportSize({width:900,height:1100})
+  await expect(p.locator('.calendar')).toHaveAttribute('data-zoom','week')
+  const start=await label.textContent()
+  const monday=await firstShown('article')
+  expect(monday).toMatch(/^day-/)
+  // A long wheel scroll keeps going past the end of the week
+  for (let i=0;i<12;i++) { await days.hover(); await p.mouse.wheel(0,400) }
+  await expect(label).not.toHaveText(start)
+  const later=await firstShown('article')
+  expect(later>monday).toBe(true)
+  expect(await p.locator('article').count()).toBeLessThanOrEqual(35)
+  for (let i=0;i<30;i++) { await days.hover(); await p.mouse.wheel(0,-400) }
+  await expect.poll(async()=>(await firstShown('article'))<monday).toBe(true)
+  await click('Go to today')
+  await expect.poll(()=>firstShown('article')).toBe(monday)
+  await expect(label).toHaveText(start)
+  // Month scrolls the same way and the label follows the month in view
+  await click('Zoom out calendar')
+  const month=await label.textContent()
+  for (let i=0;i<10;i++) { await days.hover(); await p.mouse.wheel(0,500) }
+  await expect(label).not.toHaveText(month)
+  await click('Go to today')
+  await expect(label).toHaveText(month)
+  await click('Next month')
+  await expect(label).not.toHaveText(month)
+  await click('Previous month')
+  await expect(label).toHaveText(month)
+  // In a wide pane the days run left to right, and the wheel moves them sideways
+  await p.setViewportSize({width:1280,height:700})
+  for (let i=0;i<10;i++) { await days.hover(); await p.mouse.wheel(0,500) }
+  await expect(label).not.toHaveText(month)
+})
+
+test('a day opened from Month has a way back to Month',async({page:p})=>{
+  const click=title=>p.locator('[title="'+title+'"]:visible').first().click()
+  await click('Zoom out calendar')
+  await click('Zoom out calendar')
+  await expect(p.locator('.calendar')).toHaveAttribute('data-zoom','month')
+  await expect(p.getByTitle('Back to month')).toHaveCount(0)
+  const month=await p.locator('.calendar .month').textContent()
+  await p.locator('.day.now').click()
+  await expect(p.locator('.calendar')).toHaveAttribute('data-zoom','week')
+  await click('Back to month')
+  await expect(p.locator('.calendar')).toHaveAttribute('data-zoom','month')
+  await expect(p.locator('.calendar .month')).toHaveText(month)
+  await expect(p.locator('.day.chosen')).toHaveClass(/now/)
+  await expect(p.getByTitle('Back to month')).toHaveCount(0)
+  // Zooming in by hand is not a trip from Month, so there is nothing to go back to
+  await p.locator('.day.now').click()
+  await click('Zoom in calendar')
+  await expect(p.getByTitle('Back to month')).toHaveCount(0)
 })
 
 test('calendar zoom buttons stay under the pointer',async({page:p})=>{
