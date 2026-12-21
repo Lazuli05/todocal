@@ -2,13 +2,13 @@ import { Type, ImagePlus, MoveUpRight, Minus, Plus, Trash2, Crop, Captions, Copy
 import { el, button, field, drag, dialog, json } from './app'
 import { edit, dispose, pickImage, picture, toolbar } from './editor'
 
-export function board(body,tools,k) {
-  const items=json(Store.get(k),[])
+export function board(body,tools,pageId) {
+  const items=Store.getBoard(pageId).map(i=>({...i}))
   const world=el(body,'div','world')
-  const camera=json(Local.get(k+':camera'),{x:0,y:0,z:1})
+  const camera=json(Local.get(pageId+':camera'),{x:0,y:0,z:1})
   let selected, top=Math.max(0,...items.map(i=>i.z||0))
-  const save=()=>Store.set(k,JSON.stringify(items))
-  const remember=()=>Local.set(k+':camera',JSON.stringify(camera))
+  const save=()=>Store.setBoard(pageId,items)
+  const remember=()=>Local.set(pageId+':camera',JSON.stringify(camera))
   const point=(x,y)=>({x:(x-camera.x)/camera.z,y:(y-camera.y)/camera.z})
   const center=()=>point(body.clientWidth/2,body.clientHeight/2)
   function paint() {

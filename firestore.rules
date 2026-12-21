@@ -25,6 +25,32 @@ service cloud.firestore {
         && getAfter(countPath(uid, coll)).data.last == key
         && getAfter(countPath(uid, coll)).data.n == countBefore(uid, coll) + delta;
     }
+    match /users/{uid}/meta/overview {
+      allow read: if isOwner(uid);
+      allow create, update: if isOwner(uid)
+        && request.resource.data.keys().hasOnly(["pages", "prefs", "t"])
+        && request.resource.data.pages is list
+        && request.resource.data.pages.size() <= 200
+        && (!("prefs" in request.resource.data) || (request.resource.data.prefs is map && request.resource.data.prefs.size() <= 30));
+    }
+    match /users/{uid}/pages/{pageId} {
+      allow read: if isOwner(uid);
+      allow create, update: if isOwner(uid)
+        && pageId.size() <= 64
+        && request.resource.data.keys().hasOnly(["doc", "board", "t"])
+        && (!("doc" in request.resource.data) || request.resource.data.doc is string)
+        && (!("board" in request.resource.data) || (request.resource.data.board is list && request.resource.data.board.size() <= 500));
+      allow delete: if isOwner(uid);
+    }
+    match /users/{uid}/cal/{month} {
+      allow read: if isOwner(uid);
+      allow create, update: if isOwner(uid)
+        && month.matches("^[0-9]{4}-(0[1-9]|1[0-2])$")
+        && request.resource.data.keys().hasOnly(["days", "t"])
+        && request.resource.data.days is map
+        && request.resource.data.days.size() <= 31;
+      allow delete: if isOwner(uid) && month.matches("^[0-9]{4}-(0[1-9]|1[0-2])$");
+    }
     match /users/{uid}/{coll}/{key} {
       allow read: if isOwner(uid) && coll in ["kv", "kv2"];
       allow update: if isOwner(uid) && coll in ["kv", "kv2"] && validKv();

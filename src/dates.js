@@ -1,5 +1,5 @@
 import { Node, InputRule } from '@tiptap/core'
-import { pages, key, openDate, openPage, json, el, button, field, dialog } from './app'
+import { pages, openDate, openPage, json, el, button, field, dialog } from './app'
 
 function day(word) {
   if (/^\d{4}-\d\d-\d\d$/.test(word)) return keyFor(parseKey(word))===word ? parseKey(word) : null
@@ -85,8 +85,7 @@ export const Reference=Node.create({
 
 const cache=new Map()
 let lines
-function scan(k,p,mode,date) {
-  const raw=Store.get(k)
+function scan(k,raw,p,mode,date) {
   if (!raw) return []
   if (cache.get(k)?.raw===raw) return cache.get(k).rows
   const rows=[]
@@ -115,8 +114,12 @@ function scan(k,p,mode,date) {
 }
 function index() {
   const out=[]
-  for (const p of pages) for (const mode of ['Doc','Whiteboard']) out.push(...scan(key(p,mode),p,mode))
-  for (const k of Store.keys()) if (k.startsWith(CALENDAR_KEY_PREFIX)) out.push(...scan(k,null,null,k.slice(CALENDAR_KEY_PREFIX.length)))
+  for (const p of pages) {
+    out.push(...scan('doc:'+p.id,Store.getDoc(p.id),p,'Doc'))
+    const boardItems=Store.getBoard(p.id)
+    if (boardItems.length) out.push(...scan('board:'+p.id,JSON.stringify(boardItems),p,'Whiteboard'))
+  }
+  for (const iso of Store.dayKeys()) out.push(...scan('cal:'+iso,Store.getDay(iso),null,null,iso))
   return out
 }
 export function references(root,start,end,skip) {

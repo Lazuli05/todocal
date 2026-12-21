@@ -58,16 +58,19 @@ const dock=el(document.body,'div','dock')
 let phoneMode
 export let pages, page
 let anchor=today(), view=null, fromMonth=false, level=Number(Local.get('calendarZoom'))||0, solo, temporary, moving
-export function key(p,mode) {
-  const base = p.type==='planner' ? MAIN_NOTES_KEY : V2+(p.storageKey||p.id)
-  return (mode==='Whiteboard') === (p.type==='vision') ? base : base+':extra'
-}
-const save = () => Store.set(TABS_KEY,JSON.stringify(pages))
+const save = () => Store.setPages(pages)
 function load() {
-  pages = json(Store.get(TABS_KEY),[])
-  if (!pages.length) pages = [{id:'planner',name:'Notes',type:'planner'},{id:'vision-default',name:'Vision Board',type:'vision',storageKey:'vision-board'}]
-  for (const p of pages) p.modes ??= p.type==='vision' ? ['Whiteboard'] : p.type==='planner' ? ['Doc','Calendar'] : ['Doc']
-  page = pages.find(p=>p.id===(page?.id||Local.get('active'))) || pages[0]
+  pages = Store.getPages().map(p=>({...p}))
+  if (!pages.length) {
+    pages = [{id:'planner',name:'Notes',modes:['Doc','Calendar']},{id:'vision-default',name:'Vision Board',modes:['Whiteboard']}]
+    Store.seedPages(pages)
+  }
+  for (const p of pages) p.modes ??= ['Doc']
+  level = Number(Store.getPref('calendarZoom',Local.get('calendarZoom')))||0
+  page = pages.find(p=>p.id===(page?.id||Store.getPref('active',Local.get('active')))) || pages[0]
+  const collapsed = Store.getPref('collapsed',Local.get('collapsed')==='true')
+  side.classList.toggle('compact',mobile.matches||collapsed===true||collapsed==='true')
+  theme()
 }
 function sidebar() {
   nav.replaceChildren()
@@ -124,7 +127,7 @@ function configure(p) {
     d.close()
     if (!await askConfirm('Delete “'+p.name+'” and its document and whiteboard? Shared calendar entries will stay.')) return
     pages.splice(pages.indexOf(p),1)
-    for (const mode of ['Doc','Whiteboard']) Store.remove(key(p,mode))
+    Store.deletePage(p.id)
     if (!pages.length) pages.push({id:uid(),name:'Notes',modes:['Doc','Calendar']})
     save()
     openPage(page===p?pages[0]:page)
@@ -136,7 +139,7 @@ function configure(p) {
       name.setCustomValidity('Choose a unique page name.')
       return name.reportValidity()
     }
-    const item = p || {id:uid(),type:'doc'}
+    const item = p || {id:uid()}
     if (!p) pages.push(item)
     Object.assign(item,{name:name.value.trim(),modes})
     d.close()
@@ -146,19 +149,23 @@ function configure(p) {
 }
 function theme() {
   const root = document.documentElement
-  root.classList.toggle('light',Local.get('theme')==='light')
-  root.style.setProperty('--accent',Local.get('accent')||'#639afb')
-  root.style.fontSize = (Number(Local.get('scale'))||100)*.14+'px'
+  const mode = Store.getPref('theme',Local.get('theme'))
+  const accent = Store.getPref('accent',Local.get('accent'))||'#639afb'
+  const scale = Number(Store.getPref('scale',Local.get('scale')))||100
+  root.classList.toggle('light',mode==='light')
+  root.style.setProperty('--accent',accent)
+  root.style.fontSize = scale*.14+'px'
 }
 function settings() {
   const d = dialog('Settings')
   const row = el(d,'div','choices')
-  for (const t of ['Dark','Light']) button(row,t,t,()=>{ Local.set('theme',t.toLowerCase()); theme(); settings() },document.documentElement.classList.contains('light')===(t==='Light')?'active':'')
+  for (const t of ['Dark','Light']) button(row,t,t,()=>{ Store.setPref('theme',t.toLowerCase()); theme(); settings() },document.documentElement.classList.contains('light')===(t==='Light')?'active':'')
   const accent = el(row,'label','','Accent ')
-  field(accent,'color',Local.get('accent')||'#639afb',v=>{ Local.set('accent',v); theme() })
+  field(accent,'color',Store.getPref('accent',Local.get('accent'))||'#639afb',v=>{ Store.setPref('accent',v); theme() })
   const scale = el(d,'label','scale')
-  const value = el(scale,'span','','UI scale '+(Local.get('scale')||100)+'%')
-  Object.assign(field(scale,'range',Local.get('scale')||100,v=>{ Local.set('scale',v); value.textContent='UI scale '+v+'%'; theme() }),{min:80,max:150,step:5})
+  const curScale = Number(Store.getPref('scale',Local.get('scale')))||100
+  const value = el(scale,'span','','UI scale '+curScale+'%')
+  Object.assign(field(scale,'range',curScale,v=>{ Store.setPref('scale',Number(v)); value.textContent='UI scale '+v+'%'; theme() }),{min:80,max:150,step:5})
   el(d,'h3','','Shortcuts')
   const help = el(d,'dl')
   for (const [keys,desc] of [
@@ -166,8 +173,9 @@ function settings() {
   ]) { el(help,'dt','',keys); el(help,'dd','',desc) }
   const actions = el(d,'div','choices')
   button(actions,Download,'Export backup',async()=>{
-    const data = Object.fromEntries(Store.keys().map(k=>[k,Store.get(k)]))
-    for (const id of new Set(JSON.stringify(data).match(/fbimg:[\w-]+/g))) data[id]=await imageDataUrl(id)
+    const data = Store.exportAll()
+    data.images = {}
+    for (const id of new Set(JSON.stringify(data).match(/fbimg:[\w-]+/g))) data.images[id]=await imageDataUrl(id)
     const a = el(null,'a')
     a.href = URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}))
     a.download = 'todocal-'+keyFor(today())+'.json'
@@ -184,7 +192,7 @@ export function openPage(p,mode) {
   phoneMode=mode||p.modes[0]
   temporary=mode && !p.modes.includes(mode) ? mode : null
   solo=null
-  Local.set('active',p.id)
+  Store.setPref('active',p.id)
   render()
 }
 export function openDate(date) {
@@ -260,7 +268,7 @@ function calendar(body) {
   const change=n=>{
     level+=n
     fromMonth=false
-    Local.set('calendarZoom',level)
+    Store.setPref('calendarZoom',level)
     if (level<2&&!monthly) {
       const top=topDay()
       body.dataset.zoom=level?'week':'detail'
@@ -338,10 +346,9 @@ function calendar(body) {
     week.nodes.forEach((row,i)=>{
       const iso=keyFor(addDays(week.monday,i))
       const area=el(row,'div','entries')
-      const k=CALENDAR_KEY_PREFIX+iso
-      const editor=edit(area,Store.get(k),html=>Store.set(k,html))
+      const editor=edit(area,Store.getDay(iso),html=>Store.setDay(iso,html))
       area.onclick=e=>{ if (e.target===area) editor.commands.focus('end') }
-      references(el(area,'div','refs'),iso,iso,k)
+      references(el(area,'div','refs'),iso,iso,'cal:'+iso)
     })
   }
   const pos=()=>horizontal?days.scrollLeft:days.scrollTop
@@ -592,7 +599,7 @@ function render() {
       })
     }
     const body=el(pane,'div',m.toLowerCase())
-    if (m==='Whiteboard') board(body,tools,key(page,m))
+    if (m==='Whiteboard') board(body,tools,page.id)
     else {
       toolbar(tools)
       if (m==='Calendar') {
@@ -600,10 +607,9 @@ function render() {
         calendar(body)
       }
       else {
-        const k=key(page,m)
-        body.dataset.key=k
-        edit(body,Store.get(k),html=>Store.set(k,html))
-        body.scrollTop=Number(Local.get(k+':scroll'))||0
+        body.dataset.key=page.id
+        edit(body,Store.getDoc(page.id),html=>Store.setDoc(page.id,html))
+        body.scrollTop=Number(Local.get(page.id+':scroll'))||0
       }
     }
   }
@@ -621,7 +627,7 @@ mobile.onchange=()=>{
 side.classList.toggle('compact',mobile.matches||Local.get('collapsed')==='true')
 $('aside header').prepend(button(null,PanelLeft,'Toggle sidebar',()=>{
   side.classList.toggle('compact')
-  if (!mobile.matches) Local.set('collapsed',side.classList.contains('compact'))
+  if (!mobile.matches) Store.setPref('collapsed',side.classList.contains('compact'))
 }))
 main.addEventListener('click',e=>{
   if (!mobile.matches||side.classList.contains('compact')) return
@@ -635,9 +641,10 @@ Store.init().then(()=>{
   side.hidden=main.hidden=false
   render()
   Store.onChange(debounce(refresh,160))
-  Store.onRemoteChange(k=>{
-    if (k===TABS_KEY) load()
-    if ([TABS_KEY,key(page,'Doc'),key(page,'Whiteboard')].includes(k)||document.getElementById('day-'+k.slice(CALENDAR_KEY_PREFIX.length))) render()
+  Store.onRemoteChange(ev=>{
+    if (ev.type==='overview') { load(); render(); return }
+    if (ev.type==='page'&&ev.id===page.id) { render(); return }
+    if (ev.type==='cal'&&document.querySelector('[id^="day-'+ev.month+'-"]')) render()
   })
   setInterval(refresh,60000)
 })
