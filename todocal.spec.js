@@ -1,7 +1,6 @@
 const { test, expect } = require('@playwright/test')
 const fs = require('fs')
 test.use({channel:'msedge'})
-// Elements of the calendar that are on screen inside its scrolling list of days
 const visible=(p,selector)=>p.locator('.calendar .days').evaluate((d,selector)=>{
   const box=d.getBoundingClientRect()
   const nodes=[...d.querySelectorAll(selector)].filter(n=>{
@@ -21,10 +20,12 @@ test.beforeEach(async ({page})=>{
         collection:(db,user,uid,coll)=>({coll}),
         serverTimestamp:()=>0,
         getDocs:async({coll})=>{
+          if (localStorage.getItem('failReads')) throw {code:'unavailable'}
           if (coll==='kv2') return Object.keys(localStorage).filter(id=>id.startsWith('v2:')).map(id=>({id,data:()=>({v:localStorage.getItem(id)})}))
           return []
         },
         onSnapshot:(ref,opts,fn)=>{
+          (window.watchers??={})[ref.id||ref.coll]=fn
           if (ref.id) {
             const raw=localStorage.getItem('fb:'+ref.coll+':'+ref.id)
             return fn({metadata:{},exists:()=>raw!==null,data:()=>raw?JSON.parse(raw):undefined})
@@ -33,7 +34,7 @@ test.beforeEach(async ({page})=>{
           const docs=Object.keys(localStorage).filter(k=>k.startsWith(prefix)).map(k=>({id:k.slice(prefix.length),data:()=>JSON.parse(localStorage.getItem(k))}))
           return fn({metadata:{},docs,docChanges:()=>[]})
         },
-        setDoc:async(ref,v)=>localStorage.setItem(ref.coll==='img'?ref.id:'fb:'+ref.coll+':'+ref.id,JSON.stringify(v)),
+        setDoc:async(ref,v,opts)=>{const k='fb:'+ref.coll+':'+ref.id;localStorage.setItem(k,JSON.stringify({...opts?.merge&&JSON.parse(localStorage.getItem(k)),...v}));if(window.hang) await new Promise(()=>{})},
         deleteDoc:async(ref)=>localStorage.removeItem(ref.coll==='img'?ref.id:'fb:'+ref.coll+':'+ref.id),
         increment:n=>n,
         writeBatch:()=>{const ops=[];return {
@@ -394,7 +395,6 @@ test('the zoomed calendar scrolls freely through the weeks and months',async({pa
   const start=await label.textContent()
   const monday=await firstShown('article')
   expect(monday).toMatch(/^day-/)
-  // A long wheel scroll keeps going past the end of the week
   for (let i=0;i<12;i++) { await days.hover(); await p.mouse.wheel(0,400) }
   await expect(label).not.toHaveText(start)
   const later=await firstShown('article')
@@ -405,7 +405,6 @@ test('the zoomed calendar scrolls freely through the weeks and months',async({pa
   await click('Go to today')
   await expect.poll(()=>firstShown('article')).toBe(monday)
   await expect(label).toHaveText(start)
-  // Month scrolls the same way and the label follows the month in view
   await click('Zoom out calendar')
   const month=await label.textContent()
   for (let i=0;i<10;i++) { await days.hover(); await p.mouse.wheel(0,500) }
@@ -416,7 +415,6 @@ test('the zoomed calendar scrolls freely through the weeks and months',async({pa
   await expect(label).not.toHaveText(month)
   await click('Previous month')
   await expect(label).toHaveText(month)
-  // In a wide pane the days run left to right, and the wheel moves them sideways
   await p.setViewportSize({width:1280,height:700})
   for (let i=0;i<10;i++) { await days.hover(); await p.mouse.wheel(0,500) }
   await expect(label).not.toHaveText(month)
@@ -436,7 +434,6 @@ test('a day opened from Month has a way back to Month',async({page:p})=>{
   await expect(p.locator('.calendar .month')).toHaveText(month)
   await expect(p.locator('.day.chosen')).toHaveClass(/now/)
   await expect(p.getByTitle('Back to month')).toHaveCount(0)
-  // Zooming in by hand is not a trip from Month, so there is nothing to go back to
   await p.locator('.day.now').click()
   await click('Zoom in calendar')
   await expect(p.getByTitle('Back to month')).toHaveCount(0)
@@ -540,4 +537,54 @@ test('Ctrl+S strikes the selection or current line and keeps the caret',async({p
   await k.press('Control+s')
   await expect(doc.locator('.chip')).toHaveText('yesterday')
   await expect(strike).toHaveCount(0)
+})
+
+const overviewFromServer=(p,change)=>p.evaluate(change=>{
+  const data={...JSON.parse(localStorage.getItem('fb:meta:overview')),...change}
+  localStorage.setItem('fb:meta:overview',JSON.stringify(data))
+  window.watchers.overview({metadata:{},exists:()=>true,data:()=>data})
+},change)
+test('edits made while an earlier save is still pending are stored too',async({page:p})=>{
+  await p.evaluate(()=>{ window.hang=true })
+  await p.keyboard.type('first')
+  await p.evaluate(()=>{ Store.flushAll() })
+  await p.keyboard.type(' second')
+  await p.evaluate(()=>{ Store.flushAll() })
+  expect(await p.evaluate(()=>localStorage.getItem('fb:pages:planner'))).toContain('first second')
+})
+test('settings changed on another device do not interrupt typing',async({page:p})=>{
+  await p.evaluate(()=>{ Store.setPages(Store.getPages()); return Store.flushAll() })
+  await p.keyboard.type('still ')
+  await overviewFromServer(p,{prefs:{theme:'light',active:'vision-default'}})
+  await expect(p.locator('html')).toHaveClass(/light/)
+  await p.keyboard.type('typing')
+  await expect(p.locator('.doc')).toContainText('still typing')
+})
+test('opening a page does not overwrite the page list',async({page:p})=>{
+  await p.evaluate(()=>{ Store.setPages(Store.getPages()); return Store.flushAll() })
+  await p.evaluate(()=>{
+    const data=JSON.parse(localStorage.getItem('fb:meta:overview'))
+    data.pages.push({id:'other',name:'Added elsewhere',modes:['Doc']})
+    localStorage.setItem('fb:meta:overview',JSON.stringify(data))
+  })
+  await p.locator('nav [title="Vision Board"]').click()
+  await p.evaluate(()=>Store.flushAll())
+  expect(await p.evaluate(()=>localStorage.getItem('fb:meta:overview'))).toContain('Added elsewhere')
+})
+test('deleting a page whose list was refreshed removes only that page',async({page:p})=>{
+  await p.evaluate(()=>{ Store.setPages(Store.getPages()); return Store.flushAll() })
+  await p.locator('.title').first().click()
+  await overviewFromServer(p,{pages:[{id:'planner',name:'Notes',modes:['Doc']},{id:'b',name:'Second',modes:['Doc']},{id:'c',name:'Third',modes:['Doc']}]})
+  await p.locator('[title="Delete page"]').click()
+  await p.locator('#confirm-ok').click()
+  await expect(p.locator('nav .page')).toHaveText(['Second','Third'])
+})
+test('a failed read of older notes does not start an empty workspace',async({page:p})=>{
+  await p.evaluate(()=>{ localStorage.setItem('v2:main-notes','<p>Precious</p>'); localStorage.setItem('failReads','1') })
+  await p.reload()
+  await expect(p.locator('#loading')).toContainText('Reload to try again')
+  expect(await p.evaluate(()=>localStorage.getItem('fb:meta:overview'))).toBeNull()
+  await p.evaluate(()=>localStorage.removeItem('failReads'))
+  await p.reload()
+  await expect(p.locator('.doc')).toContainText('Precious')
 })

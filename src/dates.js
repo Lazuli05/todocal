@@ -84,7 +84,7 @@ export const Reference=Node.create({
 })
 
 const cache=new Map()
-let lines
+let lines, names
 function scan(k,raw,p,mode,date) {
   if (!raw) return []
   if (cache.get(k)?.raw===raw) return cache.get(k).rows
@@ -113,7 +113,9 @@ function scan(k,raw,p,mode,date) {
   return rows
 }
 function index() {
-  const out=[]
+  const out=[], current=pages.map(p=>p.name).join('\n')
+  if (names!==current) cache.clear()
+  names=current
   for (const p of pages) {
     out.push(...scan('doc:'+p.id,Store.getDoc(p.id),p,'Doc'))
     const boardItems=Store.getBoard(p.id)

@@ -1,53 +1,41 @@
 "use strict";
 
-const LEGACY_KV2 = "kv2";
-const LEGACY_KV = "kv";
+const LEGACY_COLLS = ["kv2", "kv"];
 
 window.fbReady = new Promise((r) => { window.fbResolve = r; });
 
 const Store = (() => {
   let overview = { pages: [], prefs: {} };
-  const pagesMap = new Map(); // pageId -> { doc: string, board: array }
-  const calMap = new Map();   // YYYY-MM -> { [YYYY-MM-DD]: string }
+  const pagesMap = new Map();
+  const calMap = new Map();
+  const kinds = {
+    page: {
+      map: pagesMap,
+      read: (d) => ({ doc: typeof d.doc === "string" ? d.doc : "", board: Array.isArray(d.board) ? d.board : [] })
+    },
+    cal: { map: calMap, read: (d) => ({ ...d.days }) }
+  };
 
   const timers = new Map();
-  const inflight = new Set();
-  const dirty = new Set();
+  const inflight = new Map();
   const failed = new Set();
-  let remoteOverview = false;
-  const remotePages = new Set();
-  const remoteCal = new Set();
-
-  const remoteListeners = new Set();
-  const changeListeners = new Set();
+  const live = new Set();
+  const listeners = new Set();
   const WRITE_DELAY = 1000;
   let fb = null;
   let lastError = "";
-  let synced = false;
+  let hasOverview = false;
 
-  function notify(set, ev) { set.forEach((fn) => fn(ev)); }
+  const emit = (ev) => listeners.forEach((fn) => fn(ev));
+  const busy = (target) => timers.has(target) || inflight.has(target) || failed.has(target);
+  const isIdle = () => !timers.size && !inflight.size && !failed.size;
+  const ref = (...path) => fb.api.doc(fb.db, "users", fb.uid, ...path);
 
   function setStatus() {
-    if (lastError) {
-      syncEl.className = "error";
-      syncEl.title = lastError;
-    } else if (timers.size || inflight.size) {
-      syncEl.className = "saving";
-      syncEl.title = navigator.onLine ? "Saving..." : "Offline: changes will save when you reconnect";
-    } else {
-      syncEl.className = "";
-      syncEl.title = "All changes saved";
-    }
-  }
-
-  function overviewRef() {
-    return fb.api.doc(fb.db, "users", fb.uid, "meta", "overview");
-  }
-  function pageRef(id) {
-    return fb.api.doc(fb.db, "users", fb.uid, "pages", id);
-  }
-  function calRef(month) {
-    return fb.api.doc(fb.db, "users", fb.uid, "cal", month);
+    const saving = timers.size || inflight.size;
+    syncEl.className = lastError ? "error" : saving ? "saving" : "";
+    syncEl.title = lastError || (!saving ? "All changes saved"
+      : navigator.onLine ? "Saving..." : "Offline: changes will save when you reconnect");
   }
 
   function explain(e, target) {
@@ -63,26 +51,8 @@ const Store = (() => {
     return "Changes couldn't be saved (" + (code || "error") + "). Retrying on your next edit.";
   }
 
-  function syncPrefsToLocal(prefs) {
-    if (!prefs || typeof prefs !== "object") return;
-    for (const [k, v] of Object.entries(prefs)) {
-      if (v != null) Local.set(k, String(v));
-    }
-  }
-
-  function cleanPageMeta(p) {
-    const out = { id: p.id, name: p.name, modes: p.modes };
-    if (p.split != null) out.split = p.split;
-    return out;
-  }
-
-  function cleanPrefs(prefs) {
-    const out = {};
-    if (!prefs || typeof prefs !== "object") return out;
-    for (const [k, v] of Object.entries(prefs)) {
-      if (v !== undefined) out[k] = v;
-    }
-    return out;
+  function cleanPageMeta({ id, name, modes, split }) {
+    return split == null ? { id, name, modes } : { id, name, modes, split };
   }
 
   function stableJson(v) {
@@ -91,83 +61,46 @@ const Store = (() => {
     return "{" + Object.keys(v).sort().map((k) => JSON.stringify(k) + ":" + stableJson(v[k])).join(",") + "}";
   }
 
-  function cleanHtml(html) {
-    if (!html || html === "<p></p>") return "";
-    return html;
-  }
+  const cleanHtml = (html) => (!html || html === "<p></p>" ? "" : html);
 
   async function writeTarget(target) {
     const { setDoc, deleteDoc, serverTimestamp } = fb.api;
-    if (target === "overview") {
-      await setDoc(overviewRef(), {
-        pages: overview.pages.map(cleanPageMeta),
-        prefs: cleanPrefs(overview.prefs),
-        t: serverTimestamp()
-      });
-      remoteOverview = true;
+    const t = serverTimestamp();
+    if (target === "overview" || target === "prefs") {
+      const { pages, prefs } = overview;
+      await setDoc(ref("meta", "overview"), target === "prefs" && hasOverview ? { prefs, t } : { pages, prefs, t }, { merge: true });
+      hasOverview = true;
       return;
     }
-    if (target.startsWith("page:")) {
-      const id = target.slice(5);
-      const entry = pagesMap.get(id);
-      if (!entry || (!entry.doc && (!entry.board || !entry.board.length))) {
-        if (remotePages.has(id)) {
-          await deleteDoc(pageRef(id));
-          remotePages.delete(id);
-        }
-        return;
-      }
-      await setDoc(pageRef(id), {
-        doc: entry.doc || "",
-        board: Array.isArray(entry.board) ? entry.board : [],
-        t: serverTimestamp()
-      });
-      remotePages.add(id);
-      return;
+    const [kind, id] = target.split(/:(.*)/s);
+    const entry = kinds[kind].map.get(id);
+    if (kind === "page") {
+      if (!entry?.doc && !entry?.board.length) return deleteDoc(ref("pages", id));
+      return setDoc(ref("pages", id), { ...entry, t });
     }
-    if (target.startsWith("cal:")) {
-      const month = target.slice(4);
-      const days = calMap.get(month);
-      if (!days || !Object.keys(days).length) {
-        if (remoteCal.has(month)) {
-          await deleteDoc(calRef(month));
-          remoteCal.delete(month);
-        }
-        return;
-      }
-      await setDoc(calRef(month), {
-        days,
-        t: serverTimestamp()
-      });
-      remoteCal.add(month);
-    }
+    if (!entry || !Object.keys(entry).length) return deleteDoc(ref("cal", id));
+    return setDoc(ref("cal", id), { days: entry, t });
   }
 
-  async function flush(target) {
+  function flush(target) {
     clearTimeout(timers.get(target));
     timers.delete(target);
-    if (inflight.has(target)) {
-      dirty.add(target);
-      return;
-    }
-    inflight.add(target);
-    setStatus();
-    try {
-      await writeTarget(target);
+    const write = writeTarget(target).then(() => {
       failed.delete(target);
       if (lastError && !failed.size) {
         lastError = "";
         toastEl.hidden = true;
       }
-    } catch (e) {
+    }, (e) => {
       failed.add(target);
       lastError = explain(e, target);
       toast(lastError, true, 0);
-    } finally {
-      inflight.delete(target);
-      if (dirty.delete(target)) flush(target);
+    }).finally(() => {
+      if (inflight.get(target) === write) inflight.delete(target);
       setStatus();
-    }
+    });
+    inflight.set(target, write);
+    setStatus();
   }
 
   function schedule(target) {
@@ -177,194 +110,92 @@ const Store = (() => {
   }
 
   function flushAll() {
-    return Promise.all([...new Set([...timers.keys(), ...failed])].map(flush));
+    new Set([...timers.keys(), ...failed]).forEach(flush);
+    return Promise.all(inflight.values());
   }
 
-  function parseJson(s, fallback) {
-    try { return JSON.parse(s) ?? fallback; } catch { return fallback; }
-  }
-
-  function readLocalPrefs() {
-    const prefs = {};
-    const active = Local.get("active");
-    if (active) prefs.active = active;
-    const theme = Local.get("theme");
-    if (theme) prefs.theme = theme;
-    const accent = Local.get("accent");
-    if (accent) prefs.accent = accent;
-    const scale = Local.get("scale");
-    if (scale) prefs.scale = Number(scale) || 100;
-    const zoom = Local.get("calendarZoom");
-    if (zoom != null) prefs.calendarZoom = Number(zoom) || 0;
-    const collapsed = Local.get("collapsed");
-    if (collapsed != null) prefs.collapsed = collapsed === "true";
-    return prefs;
+  function parseList(s) {
+    try {
+      const v = JSON.parse(s);
+      return Array.isArray(v) ? v : [];
+    } catch { return []; }
   }
 
   async function migrateFromLegacy() {
-    if (remoteOverview || pagesMap.size || calMap.size) return;
-    const { getDocs, collection, writeBatch, serverTimestamp } = fb.api;
+    const { getDocs, collection } = fb.api;
     const legacy = new Map();
-    for (const coll of [LEGACY_KV2, LEGACY_KV]) {
-      try {
-        const snap = await getDocs(collection(fb.db, "users", fb.uid, coll));
-        snap.forEach((d) => {
-          const v = d.data()?.v;
-          if (typeof v === "string") legacy.set(d.id, v);
-        });
-      } catch {}
+    for (const coll of LEGACY_COLLS) {
+      const snap = await getDocs(collection(fb.db, "users", fb.uid, coll));
+      if (snap.metadata?.fromCache) throw { code: "unavailable" };
+      snap.forEach((d) => {
+        const v = d.data()?.v;
+        if (typeof v === "string") legacy.set(d.id, v);
+      });
       if (legacy.size) break;
     }
     if (!legacy.size) return;
 
-    let rawPages = parseJson(legacy.get(TABS_KEY), []);
-    if (!Array.isArray(rawPages) || !rawPages.length) {
+    let rawPages = parseList(legacy.get(TABS_KEY));
+    if (!rawPages.length) {
       rawPages = [
         { id: "planner", name: "Notes", type: "planner" },
         { id: "vision-default", name: "Vision Board", type: "vision", storageKey: "vision-board" }
       ];
     }
-
-    const migratedPages = [];
+    const targets = [];
     for (const p of rawPages) {
-      const modes = p.modes || (p.type === "vision" ? ["Whiteboard"] : p.type === "planner" ? ["Doc", "Calendar"] : ["Doc"]);
-      const meta = { id: p.id, name: p.name, modes };
-      if (p.split != null) meta.split = p.split;
-      migratedPages.push(meta);
-
-      const base = p.type === "planner" ? MAIN_NOTES_KEY : V2 + (p.storageKey || p.id);
-      const docKey = p.type === "vision" ? base + ":extra" : base;
-      const boardKey = p.type === "vision" ? base : base + ":extra";
-      const docHtml = legacy.get(docKey) || "";
-      const boardRaw = legacy.get(boardKey);
-      const boardItems = boardRaw ? parseJson(boardRaw, []) : [];
-      if (docHtml || (Array.isArray(boardItems) && boardItems.length)) {
-        pagesMap.set(p.id, { doc: docHtml, board: Array.isArray(boardItems) ? boardItems : [] });
-      }
+      const vision = p.type === "vision", planner = p.type === "planner";
+      overview.pages.push(cleanPageMeta({ ...p, modes: p.modes || (vision ? ["Whiteboard"] : planner ? ["Doc", "Calendar"] : ["Doc"]) }));
+      const base = planner ? MAIN_NOTES_KEY : V2 + (p.storageKey || p.id);
+      const doc = legacy.get(vision ? base + ":extra" : base) || "";
+      const board = parseList(legacy.get(vision ? base : base + ":extra"));
+      if (pagesMap.has(p.id) || (!doc && !board.length)) continue;
+      pagesMap.set(p.id, { doc, board });
+      targets.push("page:" + p.id);
     }
-
-    for (const [k, v] of legacy.entries()) {
-      if (!k.startsWith(CALENDAR_KEY_PREFIX) || !v) continue;
-      const iso = k.slice(CALENDAR_KEY_PREFIX.length);
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) continue;
+    for (const [k, v] of legacy) {
+      const iso = k.startsWith(CALENDAR_KEY_PREFIX) && k.slice(CALENDAR_KEY_PREFIX.length);
+      if (!v || !iso || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) continue;
       const month = iso.slice(0, 7);
-      if (!calMap.has(month)) calMap.set(month, {});
-      calMap.get(month)[iso] = v;
+      calMap.set(month, { [iso]: v, ...calMap.get(month) });
+      targets.push("cal:" + month);
     }
-
-    overview = { pages: migratedPages, prefs: readLocalPrefs() };
-    syncPrefsToLocal(overview.prefs);
-
-    try {
-      const ops = [
-        [overviewRef(), { pages: overview.pages, prefs: overview.prefs, t: serverTimestamp() }]
-      ];
-      for (const [id, data] of pagesMap.entries()) {
-        ops.push([pageRef(id), { doc: data.doc, board: data.board, t: serverTimestamp() }]);
-      }
-      for (const [month, days] of calMap.entries()) {
-        ops.push([calRef(month), { days, t: serverTimestamp() }]);
-      }
-      for (let i = 0; i < ops.length; i += 400) {
-        const batch = writeBatch(fb.db);
-        for (const [r, data] of ops.slice(i, i + 400)) batch.set(r, data);
-        await batch.commit();
-      }
-      remoteOverview = true;
-      for (const id of pagesMap.keys()) remotePages.add(id);
-      for (const month of calMap.keys()) remoteCal.add(month);
-    } catch (e) {
-      lastError = explain(e, "overview");
-      toast("Migrated your notes locally, but couldn't save yet (" + (e?.code || "error") + "). Reload to try again.", true, 0);
+    for (const k of ["active", "theme", "accent", "scale", "calendarZoom", "collapsed"]) {
+      const v = Local.get(k);
+      if (v != null) overview.prefs[k] = v;
     }
+    await Promise.all([...new Set(targets)].map(writeTarget));
+    await writeTarget("overview");
   }
 
-  function applyOverviewSnap(snap, initial) {
-    const exists = snap.exists();
-    if (!snap.metadata?.hasPendingWrites) remoteOverview = exists;
-    if (!initial && (timers.has("overview") || inflight.has("overview") || failed.has("overview"))) return;
-    if (!exists) return;
-    const data = snap.data() || {};
+  function applyOverview(snap) {
+    if (!snap.exists()) return;
+    hasOverview = true;
+    if (busy("overview")) return;
+    const data = snap.data();
     const next = {
       pages: Array.isArray(data.pages) ? data.pages : [],
-      prefs: data.prefs && typeof data.prefs === "object" ? { ...data.prefs } : {}
+      prefs: busy("prefs") ? overview.prefs : { ...data.prefs }
     };
-    const changed = stableJson(overview) !== stableJson(next);
+    if (stableJson(overview) === stableJson(next)) return;
+    const pagesChanged = stableJson(overview.pages) !== stableJson(next.pages);
     overview = next;
-    syncPrefsToLocal(overview.prefs);
-    if (!initial && changed) {
-      notify(remoteListeners, { type: "overview" });
-      notify(changeListeners, { type: "overview" });
-    }
+    for (const [k, v] of Object.entries(next.prefs)) if (v != null) Local.set(k, String(v));
+    emit({ type: "overview", pagesChanged, remote: true });
   }
 
-  function applyPagesSnap(snap, initial) {
-    if (initial) {
-      snap.docs.forEach((d) => {
-        remotePages.add(d.id);
-        const data = d.data() || {};
-        pagesMap.set(d.id, {
-          doc: typeof data.doc === "string" ? data.doc : "",
-          board: Array.isArray(data.board) ? data.board : []
-        });
-      });
-      return;
+  function applyDocs(type, snap, initial) {
+    const { map, read } = kinds[type];
+    const changes = initial ? snap.docs.map((doc) => ({ doc })) : snap.docChanges();
+    for (const { type: change, doc } of changes) {
+      const { id } = doc;
+      if (busy(type + ":" + id)) continue;
+      const next = read(change === "removed" ? {} : doc.data());
+      if (stableJson(map.get(id) || read({})) === stableJson(next)) continue;
+      if (change === "removed") map.delete(id);
+      else map.set(id, next);
+      emit({ type, id, remote: true });
     }
-    snap.docChanges().forEach((ch) => {
-      const id = ch.doc.id;
-      if (!ch.doc.metadata?.hasPendingWrites) {
-        if (ch.type === "removed") remotePages.delete(id);
-        else remotePages.add(id);
-      }
-      const target = "page:" + id;
-      if (timers.has(target) || inflight.has(target) || failed.has(target)) return;
-      if (ch.type === "removed") {
-        if (!pagesMap.has(id)) return;
-        pagesMap.delete(id);
-      } else {
-        const data = ch.doc.data() || {};
-        const next = {
-          doc: typeof data.doc === "string" ? data.doc : "",
-          board: Array.isArray(data.board) ? data.board : []
-        };
-        const prev = pagesMap.get(id);
-        if (prev && prev.doc === next.doc && JSON.stringify(prev.board) === JSON.stringify(next.board)) return;
-        pagesMap.set(id, next);
-      }
-      notify(remoteListeners, { type: "page", id });
-      notify(changeListeners, { type: "page", id });
-    });
-  }
-
-  function applyCalSnap(snap, initial) {
-    if (initial) {
-      snap.docs.forEach((d) => {
-        remoteCal.add(d.id);
-        const days = d.data()?.days;
-        if (days && typeof days === "object") calMap.set(d.id, { ...days });
-      });
-      return;
-    }
-    snap.docChanges().forEach((ch) => {
-      const month = ch.doc.id;
-      if (!ch.doc.metadata?.hasPendingWrites) {
-        if (ch.type === "removed") remoteCal.delete(month);
-        else remoteCal.add(month);
-      }
-      const target = "cal:" + month;
-      if (timers.has(target) || inflight.has(target) || failed.has(target)) return;
-      if (ch.type === "removed") {
-        if (!calMap.has(month)) return;
-        calMap.delete(month);
-      } else {
-        const days = ch.doc.data()?.days;
-        const next = days && typeof days === "object" ? { ...days } : {};
-        if (stableJson(calMap.get(month) || {}) === stableJson(next)) return;
-        calMap.set(month, next);
-      }
-      notify(remoteListeners, { type: "cal", month });
-      notify(changeListeners, { type: "cal", month });
-    });
   }
 
   async function init() {
@@ -372,55 +203,39 @@ const Store = (() => {
     const { collection, onSnapshot } = fb.api;
     const loadingEl = document.getElementById("loading");
     await new Promise((resolve) => {
-      let started = false;
-      const serverSnaps = { overview: null, pages: null, cal: null };
-      const cachedSnaps = { overview: null, pages: null, cal: null };
+      let started = false, waited = false;
+      const server = {}, cached = {};
+      const apply = {
+        overview: applyOverview,
+        pages: (snap, initial) => applyDocs("page", snap, initial),
+        cal: (snap, initial) => applyDocs("cal", snap, initial)
+      };
 
-      const finish = (snaps, offline) => {
-        if (started) return;
+      const check = () => {
+        const online = server.overview && server.pages && server.cal;
+        if (!online && !waited) return;
+        const snaps = { ...cached, ...server };
+        if (!online && !(snaps.overview?.exists() && snaps.pages && snaps.cal)) {
+          loadingEl.textContent = "Can't reach your saved notes yet. Still trying...";
+          return;
+        }
         started = true;
         clearTimeout(slow);
-        synced = !offline;
-        if (snaps.overview) applyOverviewSnap(snaps.overview, true);
-        if (snaps.pages) applyPagesSnap(snaps.pages, true);
-        if (snaps.cal) applyCalSnap(snaps.cal, true);
-        if (offline) resolve();
-        else migrateFromLegacy().then(resolve);
+        for (const name in apply) apply[name](snaps[name], true);
+        if (!online) toast("Offline: showing the copy saved in this browser. Edits save when you reconnect.", false, 8000);
+        if (hasOverview) return resolve();
+        migrateFromLegacy().then(resolve, (e) => {
+          loadingEl.textContent = "Couldn't bring over your notes (" + (e?.code || "error") + "). Nothing was lost. Reload to try again.";
+        });
       };
 
-      const checkReady = () => {
-        if (serverSnaps.overview && serverSnaps.pages && serverSnaps.cal) {
-          finish(serverSnaps, false);
-        }
-      };
-
-      const slow = setTimeout(() => {
-        if (cachedSnaps.overview || cachedSnaps.pages || cachedSnaps.cal) {
-          finish({
-            overview: serverSnaps.overview || cachedSnaps.overview,
-            pages: serverSnaps.pages || cachedSnaps.pages,
-            cal: serverSnaps.cal || cachedSnaps.cal
-          }, true);
-          toast("Offline: showing the copy saved in this browser. Edits save when you reconnect.", false, 8000);
-        } else {
-          loadingEl.textContent = "Can't reach your saved notes yet. Still trying...";
-        }
-      }, 10000);
+      const slow = setTimeout(() => { waited = true; check(); }, 10000);
 
       const onError = (e) => {
         clearTimeout(slow);
         if (!started && e.code === "permission-denied") {
-          loadingEl.innerHTML = "";
-          const box = document.createElement("div");
-          box.className = "signin-box";
-          box.textContent = "This account can't open Todocal.";
-          const out = document.createElement("button");
-          out.className = "btn";
-          out.type = "button";
-          out.textContent = "Use a different account";
-          out.onclick = signOutNow;
-          box.appendChild(out);
-          loadingEl.appendChild(box);
+          loadingEl.innerHTML = '<div class="signin-box">This account can\'t open Todocal.<button class="btn" type="button">Use a different account</button></div>';
+          loadingEl.querySelector("button").onclick = signOutNow;
           return;
         }
         lastError = explain(e, "");
@@ -429,22 +244,16 @@ const Store = (() => {
         setStatus();
       };
 
-      const handle = (name, apply) => (snap) => {
-        if (!started) {
-          if (snap.metadata?.fromCache) cachedSnaps[name] = snap;
-          else {
-            serverSnaps[name] = snap;
-            checkReady();
-          }
-          return;
-        }
-        if (!synced && !snap.metadata?.fromCache) synced = true;
-        apply(snap, false);
-      };
-
-      onSnapshot(overviewRef(), { includeMetadataChanges: true }, handle("overview", applyOverviewSnap), onError);
-      onSnapshot(collection(fb.db, "users", fb.uid, "pages"), { includeMetadataChanges: true }, handle("pages", applyPagesSnap), onError);
-      onSnapshot(collection(fb.db, "users", fb.uid, "cal"), { includeMetadataChanges: true }, handle("cal", applyCalSnap), onError);
+      const watch = (name, target) => onSnapshot(target, { includeMetadataChanges: true }, (snap) => {
+        const { fromCache } = snap.metadata;
+        if (!fromCache) live.add(name);
+        if (started) return apply[name](snap);
+        (fromCache ? cached : server)[name] = snap;
+        check();
+      }, onError);
+      watch("overview", ref("meta", "overview"));
+      watch("pages", collection(fb.db, "users", fb.uid, "pages"));
+      watch("cal", collection(fb.db, "users", fb.uid, "cal"));
     });
 
     setStatus();
@@ -456,126 +265,75 @@ const Store = (() => {
     window.addEventListener("pagehide", flushAll);
     setTimeout(sweepImages, 5000);
     window.addEventListener("beforeunload", (e) => {
-      if (timers.size || inflight.size || failed.size) {
-        flushAll();
-        e.preventDefault();
-        e.returnValue = "";
-      }
+      if (isIdle()) return;
+      flushAll();
+      e.preventDefault();
+      e.returnValue = "";
     });
+  }
+
+  function editPage(id, change) {
+    pagesMap.set(id, { doc: "", board: [], ...pagesMap.get(id), ...change });
+    schedule("page:" + id);
+    emit({ type: "page", id });
   }
 
   return {
     init,
     flushAll,
-    synced() { return synced; },
-    isIdle() { return !timers.size && !inflight.size && !failed.size; },
-
-    // Overview & preferences
-    getOverview() { return overview; },
-    getPages() { return overview.pages; },
-    seedPages(pages) {
-      if (!overview.pages.length) overview.pages = pages.map(cleanPageMeta);
-    },
+    isIdle,
+    synced: () => live.size === 3,
+    getPages: () => overview.pages,
+    seedPages(pages) { overview.pages = pages.map(cleanPageMeta); },
     setPages(pages) {
       overview.pages = pages.map(cleanPageMeta);
       schedule("overview");
-      notify(changeListeners, { type: "overview" });
+      emit({ type: "overview" });
     },
-    getPref(name, fallback) {
-      const v = overview.prefs?.[name];
-      return v !== undefined ? v : fallback;
-    },
+    getPref: (name) => overview.prefs[name] ?? Local.get(name),
     setPref(name, value) {
-      if (!overview.prefs) overview.prefs = {};
       if (overview.prefs[name] === value) return;
       overview.prefs[name] = value;
-      if (value != null) Local.set(name, String(value));
-      schedule("overview");
+      Local.set(name, String(value));
+      schedule("prefs");
     },
-
-    // Pages (doc + board together in users/{uid}/pages/{pageId})
-    getDoc(pageId) {
-      return pagesMap.get(pageId)?.doc || "";
+    getDoc: (id) => pagesMap.get(id)?.doc || "",
+    setDoc(id, html) {
+      const prev = this.getDoc(id), doc = cleanHtml(html);
+      if (prev === doc) return;
+      noteDroppedImages(prev, doc);
+      editPage(id, { doc });
     },
-    setDoc(pageId, html) {
-      const entry = pagesMap.get(pageId) || { doc: "", board: [] };
-      const next = cleanHtml(html);
-      if (entry.doc === next) return;
-      noteDroppedImages(entry.doc, next);
-      entry.doc = next;
-      pagesMap.set(pageId, entry);
-      schedule("page:" + pageId);
-      notify(changeListeners, { type: "page", id: pageId });
-    },
-    getBoard(pageId) {
-      return pagesMap.get(pageId)?.board || [];
-    },
-    setBoard(pageId, items) {
-      const entry = pagesMap.get(pageId) || { doc: "", board: [] };
-      const prevStr = JSON.stringify(entry.board);
-      const nextStr = JSON.stringify(items);
-      if (prevStr === nextStr) return;
-      noteDroppedImages(prevStr, nextStr);
-      entry.board = JSON.parse(nextStr);
-      pagesMap.set(pageId, entry);
-      schedule("page:" + pageId);
-      notify(changeListeners, { type: "page", id: pageId });
-    },
-    deletePage(pageId) {
-      const entry = pagesMap.get(pageId);
-      if (!entry) return;
-      noteDroppedImages(entry.doc, null);
-      noteDroppedImages(JSON.stringify(entry.board), null);
-      pagesMap.delete(pageId);
-      schedule("page:" + pageId);
-      notify(changeListeners, { type: "page", id: pageId });
-    },
-
-    // Calendar (bucketed by month in users/{uid}/cal/{YYYY-MM})
-    getDay(iso) {
-      const month = iso.slice(0, 7);
-      return calMap.get(month)?.[iso] || "";
-    },
-    setDay(iso, html) {
-      const month = iso.slice(0, 7);
-      const days = calMap.get(month) || {};
-      const prev = days[iso] || "";
-      const next = cleanHtml(html);
+    getBoard: (id) => pagesMap.get(id)?.board || [],
+    setBoard(id, items) {
+      const prev = JSON.stringify(this.getBoard(id)), next = JSON.stringify(items);
       if (prev === next) return;
       noteDroppedImages(prev, next);
-      if (next) {
-        days[iso] = next;
-        calMap.set(month, days);
-      } else {
-        delete days[iso];
-        if (!Object.keys(days).length) calMap.delete(month);
-      }
+      editPage(id, { board: JSON.parse(next) });
+    },
+    deletePage(id) {
+      if (!pagesMap.has(id)) return;
+      noteDroppedImages(JSON.stringify(pagesMap.get(id)), null);
+      pagesMap.delete(id);
+      schedule("page:" + id);
+      emit({ type: "page", id });
+    },
+    getDay: (iso) => calMap.get(iso.slice(0, 7))?.[iso] || "",
+    setDay(iso, html) {
+      const month = iso.slice(0, 7), days = calMap.get(month) || {};
+      const prev = days[iso] || "", next = cleanHtml(html);
+      if (prev === next) return;
+      noteDroppedImages(prev, next);
+      if (next) days[iso] = next;
+      else delete days[iso];
+      calMap.set(month, days);
       schedule("cal:" + month);
-      notify(changeListeners, { type: "cal", month, iso });
+      emit({ type: "cal", id: month });
     },
-    dayKeys() {
-      const keys = [];
-      for (const days of calMap.values()) {
-        for (const iso of Object.keys(days)) {
-          if (days[iso]) keys.push(iso);
-        }
-      }
-      return keys;
-    },
-
-    // Structured export
-    exportAll() {
-      return {
-        version: 3,
-        overview,
-        pages: Object.fromEntries(pagesMap.entries()),
-        cal: Object.fromEntries(calMap.entries())
-      };
-    },
-
-    onRemoteChange(fn) { remoteListeners.add(fn); },
-    onChange(fn) { changeListeners.add(fn); },
-    fb() { return fb; }
+    dayKeys: () => [...calMap.values()].flatMap(Object.keys),
+    exportAll: () => ({ version: 3, overview, pages: Object.fromEntries(pagesMap), cal: Object.fromEntries(calMap) }),
+    onChange(fn) { listeners.add(fn); },
+    fb: () => fb
   };
 })();
 
@@ -631,6 +389,10 @@ async function imageDataUrl(src) {
 async function uploadImage(blob) {
   if (blob.size > MAX_IMAGE_BYTES) {
     toast("That image is too big to save (over 700 KB after shrinking).", true);
+    return null;
+  }
+  if (!navigator.onLine) {
+    toast("You're offline. Add the image again when you reconnect.", true);
     return null;
   }
   let data = null;
@@ -701,17 +463,14 @@ async function sweepImages() {
   const orphans = loadOrphans();
   if (!orphans.size || !Store.synced() || !navigator.onLine) return;
   const used = new Set();
-  const snapshot = Store.exportAll();
-  imageIds(JSON.stringify(snapshot.pages), used);
-  imageIds(JSON.stringify(snapshot.cal), used);
+  imageIds(JSON.stringify(Store.exportAll()), used);
   const fb = Store.fb(), api = fb.api;
   try {
     if ([...orphans].some((id) => !used.has(id))) {
-      for (const coll of [LEGACY_KV, LEGACY_KV2]) {
-        try {
-          const old = await api.getDocs(api.collection(fb.db, "users", fb.uid, coll));
-          old.forEach((d) => imageIds(d.data()?.v, used));
-        } catch {}
+      for (const coll of LEGACY_COLLS) {
+        const old = await api.getDocs(api.collection(fb.db, "users", fb.uid, coll));
+        if (old.metadata?.fromCache) return;
+        old.forEach((d) => imageIds(d.data()?.v, used));
       }
     }
     for (const id of orphans) {
@@ -733,14 +492,18 @@ async function sweepImages() {
   } catch {}
 }
 
+function settle() {
+  return Promise.race([Store.flushAll(), new Promise((r) => setTimeout(r, 3000))]);
+}
+
 async function signOutNow() {
-  if (!Store.isIdle()) await Store.flushAll();
+  if (Store.fb()) await settle();
   const fb = Store.fb();
   if (fb) await fb.api.signOut(fb.auth);
   location.reload();
 }
 
 async function switchToOldVersion() {
-  if (!Store.isIdle()) await Store.flushAll();
+  await settle();
   location.href = "/old/";
 }

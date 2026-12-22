@@ -11,8 +11,7 @@ const Local = {
   },
   set(k, v) {
     try { localStorage.setItem("todocal2:" + k, v); } catch (e) {}
-  },
-
+  }
 };
 
 const syncEl = document.getElementById("sync");

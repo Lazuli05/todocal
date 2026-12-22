@@ -57,20 +57,19 @@ const main = $('main'), side = $('aside'), nav = $('nav')
 const dock=el(document.body,'div','dock')
 let phoneMode
 export let pages, page
-let anchor=today(), view=null, fromMonth=false, level=Number(Local.get('calendarZoom'))||0, solo, temporary, moving
+let anchor=today(), view=null, fromMonth=false, level, solo, temporary, moving
 const save = () => Store.setPages(pages)
+const compact=()=>side.classList.toggle('compact',mobile.matches||String(Store.getPref('collapsed'))==='true')
 function load() {
+  moving=null
   pages = Store.getPages().map(p=>({...p}))
   if (!pages.length) {
     pages = [{id:'planner',name:'Notes',modes:['Doc','Calendar']},{id:'vision-default',name:'Vision Board',modes:['Whiteboard']}]
     Store.seedPages(pages)
   }
   for (const p of pages) p.modes ??= ['Doc']
-  level = Number(Store.getPref('calendarZoom',Local.get('calendarZoom')))||0
-  page = pages.find(p=>p.id===(page?.id||Store.getPref('active',Local.get('active')))) || pages[0]
-  const collapsed = Store.getPref('collapsed',Local.get('collapsed')==='true')
-  side.classList.toggle('compact',mobile.matches||collapsed===true||collapsed==='true')
-  theme()
+  level ??= Number(Store.getPref('calendarZoom'))||0
+  page = pages.find(p=>p.id===(page?.id||Store.getPref('active'))) || pages[0]
 }
 function sidebar() {
   nav.replaceChildren()
@@ -126,46 +125,42 @@ function configure(p) {
   if (p) button(actions,Trash2,'Delete page',async()=>{
     d.close()
     if (!await askConfirm('Delete “'+p.name+'” and its document and whiteboard? Shared calendar entries will stay.')) return
-    pages.splice(pages.indexOf(p),1)
+    pages = pages.filter(other=>other.id!==p.id)
     Store.deletePage(p.id)
     if (!pages.length) pages.push({id:uid(),name:'Notes',modes:['Doc','Calendar']})
     save()
-    openPage(page===p?pages[0]:page)
+    openPage(page.id===p.id?pages[0]:page)
   },'danger').append('Delete')
   el(actions,'button','primary',p?'Save':'Create page')
   form.onsubmit = e => {
     e.preventDefault()
-    if (!name.value.trim()||pages.some(other=>other!==p&&other.name.toLowerCase()===name.value.trim().toLowerCase())) {
+    if (!name.value.trim()||pages.some(other=>other.id!==p?.id&&other.name.toLowerCase()===name.value.trim().toLowerCase())) {
       name.setCustomValidity('Choose a unique page name.')
       return name.reportValidity()
     }
-    const item = p || {id:uid()}
-    if (!p) pages.push(item)
+    const item = pages.find(other=>other.id===p?.id) || {id:p?.id||uid()}
+    if (!pages.includes(item)) pages.push(item)
     Object.assign(item,{name:name.value.trim(),modes})
     d.close()
     save()
     openPage(item)
   }
 }
+const accent=()=>Store.getPref('accent')||'#639afb', scale=()=>Number(Store.getPref('scale'))||100
 function theme() {
   const root = document.documentElement
-  const mode = Store.getPref('theme',Local.get('theme'))
-  const accent = Store.getPref('accent',Local.get('accent'))||'#639afb'
-  const scale = Number(Store.getPref('scale',Local.get('scale')))||100
-  root.classList.toggle('light',mode==='light')
-  root.style.setProperty('--accent',accent)
-  root.style.fontSize = scale*.14+'px'
+  root.classList.toggle('light',Store.getPref('theme')==='light')
+  root.style.setProperty('--accent',accent())
+  root.style.fontSize = scale()*.14+'px'
 }
 function settings() {
   const d = dialog('Settings')
   const row = el(d,'div','choices')
   for (const t of ['Dark','Light']) button(row,t,t,()=>{ Store.setPref('theme',t.toLowerCase()); theme(); settings() },document.documentElement.classList.contains('light')===(t==='Light')?'active':'')
-  const accent = el(row,'label','','Accent ')
-  field(accent,'color',Store.getPref('accent',Local.get('accent'))||'#639afb',v=>{ Store.setPref('accent',v); theme() })
-  const scale = el(d,'label','scale')
-  const curScale = Number(Store.getPref('scale',Local.get('scale')))||100
-  const value = el(scale,'span','','UI scale '+curScale+'%')
-  Object.assign(field(scale,'range',curScale,v=>{ Store.setPref('scale',Number(v)); value.textContent='UI scale '+v+'%'; theme() }),{min:80,max:150,step:5})
+  field(el(row,'label','','Accent '),'color',accent(),v=>{ Store.setPref('accent',v); theme() })
+  const size = el(d,'label','scale')
+  const value = el(size,'span','','UI scale '+scale()+'%')
+  Object.assign(field(size,'range',scale(),v=>{ Store.setPref('scale',Number(v)); value.textContent='UI scale '+v+'%'; theme() }),{min:80,max:150,step:5})
   el(d,'h3','','Shortcuts')
   const help = el(d,'dl')
   for (const [keys,desc] of [
@@ -308,11 +303,9 @@ function calendar(body) {
     const names=el(grid,'div','weekdays')
     for (let i=0;i<7;i++) el(names,'span','weekday',DOW_SHORT[(i+1)%7])
   }
-  // The days scroll continuously: whole weeks are added ahead of the scroll position and dropped far behind it
   const days=el(grid,'div','days')
   const weeks=[], keep=monthly?26:5
   let horizontal=false, month=-1, gliding=0, goal=0, frame=0, seen='', chosen=keyFor(anchor)
-  // Month rows are sized so the month being opened fits the view; scrolling keeps that size
   const fit=first=>days.style.setProperty('--weeks',Math.ceil(daysBetween(getMondayOfWeek(first),new Date(first.getFullYear(),first.getMonth()+1,1))/7))
   function makeWeek(monday) {
     const nodes=[]
@@ -340,7 +333,6 @@ function calendar(body) {
     }
     return {monday,nodes}
   }
-  // Editors are created once the week is in the page, so they can find their pane
   function fillWeek(week) {
     if (monthly) return
     week.nodes.forEach((row,i)=>{
@@ -354,12 +346,10 @@ function calendar(body) {
   const pos=()=>horizontal?days.scrollLeft:days.scrollTop
   const setPos=v=>horizontal?days.scrollLeft=v:days.scrollTop=v
   const size=()=>horizontal?days.clientWidth:days.clientHeight
-  // Exact, unrounded positions inside the scrolled list, so rows and columns line up with its edge
   const edge=(n,side)=>n.getBoundingClientRect()[side]-days.getBoundingClientRect()[horizontal?'left':'top']+pos()
   const start=n=>edge(n,horizontal?'left':'top')
   const end=n=>edge(n,horizontal?'right':'bottom')
   const steps=()=>monthly?weeks.map(w=>w.nodes[0]):weeks.flatMap(w=>w.nodes)
-  // Where the loaded days end: unlike the scroll size, this is not stretched to fill the view
   const total=()=>weeks.length?end(weeks.at(-1).nodes.at(-1)):0
   const dateOf=node=>{
     for (const w of weeks) { const i=w.nodes.indexOf(node); if (i>=0) return addDays(w.monday,i) }
@@ -380,7 +370,6 @@ function calendar(body) {
     const node=firstVisible()
     return node?dateOf(node):anchor
   }
-  // Keeps whatever is on screen in place while weeks are added or removed before it
   function steady(fn) {
     const node=firstVisible(), offset=node?start(node)-pos():0
     fn()
@@ -424,7 +413,6 @@ function calendar(body) {
         for (const cell of days.children) cell.classList.toggle('outside',Number(cell.dataset.month)!==month)
         label.textContent=thursday.toLocaleDateString('en',{month:'long',year:'numeric'})
       }
-      // While gliding to a chosen place, that place stays the one a redraw would return to
       if (gliding) return
       view=dateOf(firstVisible())
       if (anchor.getMonth()!==month||anchor.getFullYear()!==thursday.getFullYear()) anchor=new Date(thursday.getFullYear(),month,1)
@@ -450,7 +438,6 @@ function calendar(body) {
     days.append(...weeks[0].nodes)
     fillWeek(weeks[0])
   }
-  // Scrolls so the given day (or the week holding it, in Month) starts at the top or left edge
   function jump(date,smooth) {
     const monday=getMondayOfWeek(date)
     let week=weeks.find(w=>+w.monday===+monday)
@@ -467,13 +454,11 @@ function calendar(body) {
       view=monthly?monday:date
       const from=pos()
       goal=target
-      // If the smooth scroll never starts (a background tab, for one), go straight there
       gliding=setTimeout(()=>{ if (Math.abs(pos()-from)<1) setPos(target); settle() },1200)
       days.scrollTo({[horizontal?'left':'top']:target,behavior:'smooth'})
     } else {
       setPos(target)
       fill()
-      // Adding weeks before it can leave the day a fraction of a pixel off, so line it up again
       if (node.isConnected) setPos(start(node))
       sync()
     }
@@ -492,7 +477,6 @@ function calendar(body) {
   function openMonth(first) {
     const rows=getComputedStyle(days).getPropertyValue('--weeks')
     fit(first)
-    // Rows changing height move everything, so the view is first put back where it was
     const chosenDay=anchor
     if (getComputedStyle(days).getPropertyValue('--weeks')!==rows) jump(view)
     anchor=chosenDay
@@ -515,7 +499,6 @@ function calendar(body) {
     frame=requestAnimationFrame(()=>{ if (!reshape()) { fill(); sync() } })
   }
   days.addEventListener('scrollend',()=>{ if (gliding&&Math.abs(pos()-goal)<2) settle() })
-  // A mouse wheel scrolls sideways when the days run left to right, unless a day's own entries can still scroll
   days.onwheel=e=>{
     if (!horizontal||e.ctrlKey||Math.abs(e.deltaX)>=Math.abs(e.deltaY)) return
     for (let n=e.target;n&&n!==days;n=n.parentElement) {
@@ -525,8 +508,6 @@ function calendar(body) {
     e.preventDefault()
     days.scrollLeft+=e.deltaY*(e.deltaMode===1?16:1)
   }
-  // A new size can turn the days from rows into columns, so the view is put back on the same day.
-  // Scroll events caused by the change itself are not read as the person scrolling
   let last=''
   function reshape() {
     const shape=days.clientWidth+'x'+days.clientHeight
@@ -621,10 +602,10 @@ function render() {
 }
 theme()
 mobile.onchange=()=>{
-  side.classList.toggle('compact',mobile.matches||Local.get('collapsed')==='true')
+  compact()
   if (page) render()
 }
-side.classList.toggle('compact',mobile.matches||Local.get('collapsed')==='true')
+compact()
 $('aside header').prepend(button(null,PanelLeft,'Toggle sidebar',()=>{
   side.classList.toggle('compact')
   if (!mobile.matches) Store.setPref('collapsed',side.classList.contains('compact'))
@@ -637,14 +618,22 @@ main.addEventListener('click',e=>{
 button($('footer'),Settings,'Settings',settings).append(el(null,'span','','Settings'))
 Store.init().then(()=>{
   load()
+  theme()
+  compact()
   $('#loading').hidden=true
   side.hidden=main.hidden=false
   render()
-  Store.onChange(debounce(refresh,160))
-  Store.onRemoteChange(ev=>{
-    if (ev.type==='overview') { load(); render(); return }
-    if (ev.type==='page'&&ev.id===page.id) { render(); return }
-    if (ev.type==='cal'&&document.querySelector('[id^="day-'+ev.month+'-"]')) render()
+  const later=debounce(refresh,160)
+  Store.onChange(ev=>{
+    later()
+    if (!ev.remote) return
+    if (ev.type==='overview') theme()
+    if (ev.pagesChanged) load()
+    if (ev.pagesChanged||ev.id===page.id||ev.type==='cal'&&document.querySelector('[id^="day-'+ev.id+'-"]')) render()
   })
-  setInterval(refresh,60000)
+  setInterval(()=>{
+    refresh()
+    const now=keyFor(today())
+    for (const n of document.querySelectorAll('article,.day')) n.classList.toggle('now',(n.dataset.iso||n.id.slice(4))===now)
+  },60000)
 })

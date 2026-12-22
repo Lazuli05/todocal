@@ -54,7 +54,7 @@ flowchart LR
     F --> G[Real-Time Multi-Device Sync]
 ```
 
-Each page's document, whiteboard state, and calendar day notes are stored as key-value entries under the authenticated user's private `users/{uid}/kv2` collection in Cloud Firestore, with uploaded images compressed client-side to WebP under `users/{uid}/img`. Inline tokens (`@`, `@!`, `@@`, `<Page>`) are scanned client-side with a per-key cache so calendar days and live queries stay instantly in sync without extra database reads.
+Each page's document, whiteboard state, and calendar day notes are stored under the authenticated user's private `users/{uid}` path in Cloud Firestore: the page list and preferences in `meta/overview`, each page's document and whiteboard in `pages/{pageId}`, day notes grouped by month in `cal/{YYYY-MM}`, and uploaded images, compressed client-side to WebP, in `img`. Inline tokens (`@`, `@!`, `@@`, `<Page>`) are scanned client-side with a per-key cache so calendar days and live queries stay instantly in sync without extra database reads.
 
 ---
 
@@ -101,6 +101,6 @@ firebase deploy
 ## Privacy & Data
 
 - **Per-user isolation**: `firestore.rules` restricts every read and write to the signed-in owner (`request.auth.uid == uid` with verified email).
-- **Per-user limits**: The rules cap each user at 250 MB of images and 1,000 notes per collection, using counters in `users/{uid}/meta` that every image or note create/delete must update in the same batch. Images no longer used by any note are deleted the next time the app opens.
+- **Per-user limits**: The rules cap each user at 250 MB of images, using a counter in `users/{uid}/meta/usage` that every image create/delete must update in the same batch, plus 200 listed pages and 500 whiteboard items per page. Images no longer used by any note are deleted the next time the app opens.
 - **Offline persistence**: Uses Firestore's multi-tab IndexedDB cache so edits remain available offline and sync automatically on reconnect.
 - **Full export**: Export your entire workspace (notes, calendar, whiteboards, and embedded images) to a single `.json` file from **Settings → Export**.

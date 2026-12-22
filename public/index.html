@@ -88,18 +88,14 @@ function showForm() {
   input.focus();
 }
 
-const resolveReady = window.fbResolve;
-
-const linkInUrl = isSignInWithEmailLink(auth, location.href);
-let pendingLink = linkInUrl ? location.href : null;
+let pendingLink = isSignInWithEmailLink(auth, location.href) ? location.href : null;
 
 async function finishLink(email) {
   btn.disabled = true;
   say("Signing in...");
   try {
-    const href = location.href;
     history.replaceState(null, "", location.pathname);
-    await signInWithEmailLink(auth, email, pendingLink || href);
+    await signInWithEmailLink(auth, email, pendingLink);
     pendingLink = null;
     lsDel(EMAIL_KEY);
   } catch (e) {
@@ -174,24 +170,21 @@ onAuthStateChanged(auth, (user) => {
     started = true;
     form.hidden = true;
     loading.hidden = false;
-    resolveReady({ db, uid: user.uid, auth, api });
+    window.fbResolve({ db, uid: user.uid, auth, api });
     return;
   }
   if (started) {
     location.reload();
     return;
   }
-  if (linkInUrl) {
-    const saved = lsGet(EMAIL_KEY);
-    if (saved) {
-      loading.hidden = true;
-      finishLink(saved);
-      return;
-    }
-    label.textContent = "Confirm your email to finish signing in on this device.";
-    btn.textContent = "Sign in";
-  }
   showForm();
+  if (!pendingLink) return;
+  label.textContent = "Confirm your email to finish signing in on this device.";
+  btn.textContent = "Sign in";
+  const saved = lsGet(EMAIL_KEY);
+  if (!saved) return;
+  input.value = saved;
+  finishLink(saved);
 });
 </script>
 </body>
