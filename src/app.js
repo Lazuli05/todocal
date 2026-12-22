@@ -69,7 +69,7 @@ function load() {
   }
   for (const p of pages) p.modes ??= ['Doc']
   level ??= Number(Store.getPref('calendarZoom'))||0
-  page = pages.find(p=>p.id===(page?.id||Store.getPref('active'))) || pages[0]
+  page = pages.find(p=>p.id===(page?.id||Local.get('active'))) || pages[0]
 }
 function sidebar() {
   nav.replaceChildren()
@@ -187,7 +187,7 @@ export function openPage(p,mode) {
   phoneMode=mode||p.modes[0]
   temporary=mode && !p.modes.includes(mode) ? mode : null
   solo=null
-  Store.setPref('active',p.id)
+  Local.set('active',p.id)
   render()
 }
 export function openDate(date) {

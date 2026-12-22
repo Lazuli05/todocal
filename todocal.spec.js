@@ -571,6 +571,16 @@ test('opening a page does not overwrite the page list',async({page:p})=>{
   await p.evaluate(()=>Store.flushAll())
   expect(await p.evaluate(()=>localStorage.getItem('fb:meta:overview'))).toContain('Added elsewhere')
 })
+test('switching pages saves nothing and the last one reopens',async({page:p})=>{
+  await p.evaluate(()=>{ Store.setPages(Store.getPages()); return Store.flushAll() })
+  const saved=()=>p.evaluate(()=>JSON.stringify(Object.entries(localStorage).filter(([k])=>k.startsWith('fb:')).sort()))
+  const before=await saved()
+  await p.locator('nav [title="Vision Board"]').click()
+  expect(await p.evaluate(()=>Store.isIdle())).toBe(true)
+  expect(await saved()).toBe(before)
+  await p.reload()
+  await expect(p.locator('nav .current .page')).toHaveText('Vision Board')
+})
 test('deleting a page whose list was refreshed removes only that page',async({page:p})=>{
   await p.evaluate(()=>{ Store.setPages(Store.getPages()); return Store.flushAll() })
   await p.locator('.title').first().click()
