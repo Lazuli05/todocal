@@ -1,10 +1,33 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
+    function isVerified() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
     function isOwner(uid) {
-      return request.auth != null
-        && request.auth.uid == uid
-        && request.auth.token.email_verified == true;
+      return isVerified() && request.auth.uid == uid;
+    }
+    function shareToken(page) {
+      return page.get(["share", "token"], "");
+    }
+    function isMember(page) {
+      return isVerified()
+        && shareToken(page).size() >= 20
+        && page.get(["members", request.auth.uid], "") == shareToken(page);
+    }
+    function changes() {
+      return request.resource.data.diff(resource.data).affectedKeys();
+    }
+    function joinsOnlySelf() {
+      return isMember(request.resource.data)
+        && changes().hasOnly(["members"])
+        && request.resource.data.members.diff(resource.data.get("members", {})).affectedKeys().hasOnly([request.auth.uid]);
+    }
+    function validPage(pageId) {
+      return pageId.size() <= 64
+        && request.resource.data.keys().hasOnly(["doc", "board", "t", "share", "members"])
+        && (!("doc" in request.resource.data) || request.resource.data.doc is string)
+        && (!("board" in request.resource.data) || (request.resource.data.board is list && request.resource.data.board.size() <= 500));
     }
     function validKv() {
       return request.resource.data.keys().hasOnly(["v", "t"])
@@ -34,12 +57,12 @@ service cloud.firestore {
         && (!("prefs" in request.resource.data) || (request.resource.data.prefs is map && request.resource.data.prefs.size() <= 30));
     }
     match /users/{uid}/pages/{pageId} {
-      allow read: if isOwner(uid);
-      allow create, update: if isOwner(uid)
-        && pageId.size() <= 64
-        && request.resource.data.keys().hasOnly(["doc", "board", "t"])
-        && (!("doc" in request.resource.data) || request.resource.data.doc is string)
-        && (!("board" in request.resource.data) || (request.resource.data.board is list && request.resource.data.board.size() <= 500));
+      allow get: if isOwner(uid) || isMember(resource.data);
+      allow list: if isOwner(uid);
+      allow create: if isOwner(uid) && validPage(pageId);
+      allow update: if validPage(pageId)
+        && (isOwner(uid) || joinsOnlySelf()
+          || (isMember(resource.data) && changes().hasOnly(["doc", "board", "t"])));
       allow delete: if isOwner(uid);
     }
     match /users/{uid}/cal/{month} {
@@ -89,7 +112,8 @@ service cloud.firestore {
         && getAfter(usagePath(uid)).data.bytes == usedBefore(uid) + delta;
     }
     match /users/{uid}/img/{id} {
-      allow read: if isOwner(uid);
+      allow get: if isVerified();
+      allow list: if isOwner(uid);
       allow create: if isOwner(uid)
         && request.resource.data.keys().hasOnly(["type", "data", "t"])
         && request.resource.data.type.matches("image/(webp|png|jpeg|gif)")

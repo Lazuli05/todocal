@@ -1,4 +1,4 @@
-import { createElement, PanelLeft, Settings, Plus, FileText, CalendarDays, PanelsTopLeft, Minus, Trash2, Maximize2, Minimize2, ChevronLeft, ChevronRight, ArrowLeft, X, ArrowLeftRight, Download } from 'lucide'
+import { createElement, PanelLeft, Settings, Plus, FileText, CalendarDays, PanelsTopLeft, Minus, Trash2, Maximize2, Minimize2, ChevronLeft, ChevronRight, ArrowLeft, X, ArrowLeftRight, Download, Users, Link } from 'lucide'
 import { edit, toolbar, dispose } from './editor'
 import { board } from './board'
 import { refresh, references } from './dates'
@@ -75,7 +75,7 @@ function sidebar() {
   nav.replaceChildren()
   for (const p of pages) {
     const row = el(nav,'div',p===page?'current':'')
-    const link = button(row,icons[p.modes[0]],p.name,()=>openPage(p),'page')
+    const link = button(row,Store.isGuest(p.id)?Users:icons[p.modes[0]],p.name,()=>openPage(p),'page')
     el(link,'span','',p.name)
     button(row,'•••','Page settings',()=>configure(p),'more')
     row.draggable = true
@@ -122,15 +122,21 @@ function configure(p) {
   }
   draw()
   const actions = el(form,'div','actions')
-  if (p) button(actions,Trash2,'Delete page',async()=>{
+  const guest = p&&Store.isGuest(p.id)
+  if (p) button(actions,Trash2,guest?'Remove page':'Delete page',async()=>{
     d.close()
-    if (!await askConfirm('Delete “'+p.name+'” and its document and whiteboard? Shared calendar entries will stay.')) return
+    if (!await (guest?askConfirm('Remove “'+p.name+'” from your pages? The owner keeps it, and the share link adds it back.','Remove'):askConfirm('Delete “'+p.name+'” and its document and whiteboard? Shared calendar entries will stay.'))) return
     pages = pages.filter(other=>other.id!==p.id)
     Store.deletePage(p.id)
     if (!pages.length) pages.push({id:uid(),name:'Notes',modes:['Doc','Calendar']})
     save()
     openPage(page.id===p.id?pages[0]:page)
-  },'danger').append('Delete')
+  },'danger').append(guest?'Remove':'Delete')
+  if (p&&Store.pageState(p.id)==='ready') button(actions,Link,'Copy share link',()=>{
+    d.close()
+    const link = Store.share(p)
+    navigator.clipboard.writeText(link).then(()=>toast('Link copied. Anyone who opens it and signs in can edit this page.'),()=>toast(link,false,0))
+  }).append('Share')
   el(actions,'button','primary',p?'Save':'Create page')
   form.onsubmit = e => {
     e.preventDefault()
@@ -164,7 +170,7 @@ function settings() {
   el(d,'h3','','Shortcuts')
   const help = el(d,'dl')
   for (const [keys,desc] of [
-    ['#  ##  ###','Heading · click its chevron to fold'],['-  []  1.','Lists · press Space after a marker'],['---','Divider followed by Space'],['**bold**  *italic*  ~~strike~~','Wrap text to format'],['Backspace','Undo a shortcut immediately'],['Enter twice','Leave a list'],['Esc','Clear typing styles or exit a table'],['Ctrl B / I / U','Bold, italic, underline'],['Ctrl S','Strikethrough selection or current line'],['Tab / Shift Tab','Indent lists or move between cells'],['@today  @fri  @mon-fri','Link a line to dates in this week'],['@!2027-01-01','Countdown to a date'],['@@today  @@mon-fri','Show live entries · Space to finish'],['<Page name>','Link to a page'],['Ctrl + scroll','Zoom the board · drag space to pan']
+    ['#  ##  ###','Heading · click its chevron to fold'],['-  []  1.','Lists · press Space after a marker'],['---','Divider followed by Space'],['**bold**  *italic*  ~~strike~~','Wrap text to format'],['Backspace','Undo a shortcut immediately'],['Enter twice','Leave a list'],['Esc','Clear typing styles or exit a table'],['Ctrl B / I / U','Bold, italic, underline'],['Ctrl S','Strikethrough selection or current line'],['Tab / Shift Tab','Indent lists or move between cells and days'],['@today  @fri  @mon-fri','Link a line to dates in this week'],['@!2027-01-01','Countdown to a date'],['@@today  @@mon-fri','Show live entries · Space to finish'],['<Page name>','Link to a page'],['Ctrl + scroll','Zoom the board · drag space to pan']
   ]) { el(help,'dt','',keys); el(help,'dd','',desc) }
   const actions = el(d,'div','choices')
   button(actions,Download,'Export backup',async()=>{
@@ -492,6 +498,15 @@ function calendar(body) {
     }
     jump(level?getMondayOfWeek(date):date,true)
   }
+  days.onkeydown=e=>{
+    if (e.key!=='Tab'||e.defaultPrevented||!e.target.matches('.ProseMirror')) return
+    const row=e.target.closest('article')
+    const editor=(e.shiftKey?row.previousSibling:row.nextSibling)?.querySelector('.editor').editor
+    if (!editor) return
+    e.preventDefault()
+    editor.view.focus()
+    editor.commands.focus('end')
+  }
   days.onscroll=()=>{
     if (reshape()) return
     if (gliding) return sync()
@@ -580,7 +595,9 @@ function render() {
       })
     }
     const body=el(pane,'div',m.toLowerCase())
-    if (m==='Whiteboard') board(body,tools,page.id)
+    const state=m==='Calendar'?'ready':Store.pageState(page.id)
+    if (state!=='ready') el(body,'p','notice muted',state==='loading'?'Loading…':'This shared page is no longer available.')
+    else if (m==='Whiteboard') board(body,tools,page.id)
     else {
       toolbar(tools)
       if (m==='Calendar') {
@@ -630,6 +647,16 @@ Store.init().then(()=>{
     if (ev.type==='overview') theme()
     if (ev.pagesChanged) load()
     if (ev.pagesChanged||ev.id===page.id||ev.type==='cal'&&document.querySelector('[id^="day-'+ev.id+'-"]')) render()
+  })
+  Store.join().then(p=>{
+    if (!p) return
+    let item=pages.find(other=>other.id===p.id)
+    if (!item) {
+      while (pages.some(other=>other.name.toLowerCase()===p.name.toLowerCase())) p.name+=' (shared)'
+      pages.push(item=p)
+      save()
+    }
+    openPage(item)
   })
   setInterval(()=>{
     refresh()

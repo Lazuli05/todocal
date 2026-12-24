@@ -21,6 +21,7 @@ lucide/dist/esm/icons/heading-3.mjs:
 lucide/dist/esm/icons/image-plus.mjs:
 lucide/dist/esm/icons/italic.mjs:
 lucide/dist/esm/icons/letter-b.mjs:
+lucide/dist/esm/icons/link.mjs:
 lucide/dist/esm/icons/list-checks.mjs:
 lucide/dist/esm/icons/list-ordered.mjs:
 lucide/dist/esm/icons/list.mjs:
@@ -45,6 +46,7 @@ lucide/dist/esm/icons/trash.mjs:
 lucide/dist/esm/icons/type.mjs:
 lucide/dist/esm/icons/underline.mjs:
 lucide/dist/esm/icons/undo-2.mjs:
+lucide/dist/esm/icons/users.mjs:
 lucide/dist/esm/icons/x.mjs:
 lucide/dist/esm/lucide.mjs:
   /**

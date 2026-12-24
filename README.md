@@ -54,7 +54,7 @@ flowchart LR
     F --> G[Real-Time Multi-Device Sync]
 ```
 
-Each page's document, whiteboard state, and calendar day notes are stored under the authenticated user's private `users/{uid}` path in Cloud Firestore: the page list and preferences in `meta/overview`, each page's document and whiteboard in `pages/{pageId}`, day notes grouped by month in `cal/{YYYY-MM}`, and uploaded images, compressed client-side to WebP, in `img`. Inline tokens (`@`, `@!`, `@@`, `<Page>`) are scanned client-side with a per-key cache so calendar days and live queries stay instantly in sync without extra database reads.
+Each page's document, whiteboard state, and calendar day notes are stored under the authenticated user's `users/{uid}` path in Cloud Firestore: the page list and preferences in `meta/overview`, each page's document and whiteboard in `pages/{pageId}`, day notes grouped by month in `cal/{YYYY-MM}`, and uploaded images, compressed client-side to WebP, in `img`. Inline tokens (`@`, `@!`, `@@`, `<Page>`) are scanned client-side with a per-key cache so calendar days and live queries stay instantly in sync without extra database reads.
 
 ---
 
@@ -93,14 +93,15 @@ firebase deploy
 | `public/index.html` | App entry point, Firebase Auth & Firestore bootstrap |
 | `public/new/` | Stylesheet, core utilities, Firestore sync layer (`store-firebase.js`), and bundled JS output |
 | `public/old/` | Legacy v1 archive kept accessible from Settings |
-| `firestore.rules` | Per-user verified-email Firestore security rules |
+| `firestore.rules` | Verified-email Firestore security rules for owners and shared-page members |
 | `todocal.spec.js` | End-to-end Playwright test suite |
 
 ---
 
 ## Privacy & Data
 
-- **Per-user isolation**: `firestore.rules` restricts every read and write to the signed-in owner (`request.auth.uid == uid` with verified email).
+- **Per-user isolation**: `firestore.rules` restricts reads and writes to the signed-in owner (`request.auth.uid == uid` with verified email), except for shared pages and images.
+- **Shared pages**: **Page settings → Share** copies a link holding a secret token. Opening it while signed in adds that account to the page's `members`, who can edit its document and whiteboard. Only the owner can delete it. Calendar day notes stay private. Edits sync as whole pages, so if two people type at once the last save wins. Any signed-in user who knows an image's random ID can load that image.
 - **Per-user limits**: The rules cap each user at 250 MB of images, using a counter in `users/{uid}/meta/usage` that every image create/delete must update in the same batch, plus 200 listed pages and 500 whiteboard items per page. Images no longer used by any note are deleted the next time the app opens.
 - **Offline persistence**: Uses Firestore's multi-tab IndexedDB cache so edits remain available offline and sync automatically on reconnect.
 - **Full export**: Export your entire workspace (notes, calendar, whiteboards, and embedded images) to a single `.json` file from **Settings → Export**.

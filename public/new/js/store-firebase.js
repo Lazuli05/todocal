@@ -2,6 +2,12 @@
 
 const LEGACY_COLLS = ["kv2", "kv"];
 
+const joinLink = new URLSearchParams(location.search).get("share");
+if (joinLink) {
+  Local.set("join", joinLink);
+  history.replaceState(null, "", location.pathname);
+}
+
 window.fbReady = new Promise((r) => { window.fbResolve = r; });
 
 const Store = (() => {
@@ -11,7 +17,11 @@ const Store = (() => {
   const kinds = {
     page: {
       map: pagesMap,
-      read: (d) => ({ doc: typeof d.doc === "string" ? d.doc : "", board: Array.isArray(d.board) ? d.board : [] })
+      read: (d) => ({
+        doc: typeof d.doc === "string" ? d.doc : "",
+        board: Array.isArray(d.board) ? d.board : [],
+        ...(d.share && { share: d.share })
+      })
     },
     cal: { map: calMap, read: (d) => ({ ...d.days }) }
   };
@@ -21,6 +31,7 @@ const Store = (() => {
   const failed = new Set();
   const live = new Set();
   const listeners = new Set();
+  const guestWatches = new Map();
   const WRITE_DELAY = 1000;
   let fb = null;
   let lastError = "";
@@ -30,6 +41,13 @@ const Store = (() => {
   const busy = (target) => timers.has(target) || inflight.has(target) || failed.has(target);
   const isIdle = () => !timers.size && !inflight.size && !failed.size;
   const ref = (...path) => fb.api.doc(fb.db, "users", fb.uid, ...path);
+  const isGuest = (id) => id.includes("/");
+  const pageRef = (id) => {
+    const [page, owner = fb.uid] = id.split("/").reverse();
+    return fb.api.doc(fb.db, "users", owner, "pages", page);
+  };
+  const tagImages = (s) => s.replace(/fbimg:[A-Za-z0-9]+(?!\w)/g, "$&_" + fb.uid);
+  const forPage = (id, s) => (pagesMap.get(id)?.share ? tagImages(s) : s);
 
   function setStatus() {
     const saving = timers.size || inflight.size;
@@ -44,6 +62,7 @@ const Store = (() => {
       if (target.startsWith("cal:")) return "This month's calendar notes are too big to save (over 1 MB).";
       return "This page is too big to save (over 1 MB). Split it up.";
     }
+    if (code === "permission-denied" && target.includes("/")) return "This shared page is no longer available, so your last changes to it weren't saved.";
     if (code === "permission-denied" || code === "unauthenticated") {
       return "You're signed out, so changes aren't saving. Reload the page to sign in (unsaved edits stay in this tab until then).";
     }
@@ -75,8 +94,10 @@ const Store = (() => {
     const [kind, id] = target.split(/:(.*)/s);
     const entry = kinds[kind].map.get(id);
     if (kind === "page") {
-      if (!entry?.doc && !entry?.board.length) return deleteDoc(ref("pages", id));
-      return setDoc(ref("pages", id), { ...entry, t });
+      if (!entry && isGuest(id)) return;
+      if (!entry?.doc && !entry?.board.length && !entry?.share) return deleteDoc(pageRef(id));
+      const { doc, board } = entry;
+      return setDoc(pageRef(id), isGuest(id) ? { doc, board, t } : { ...entry, t }, { merge: true });
     }
     if (!entry || !Object.keys(entry).length) return deleteDoc(ref("cal", id));
     return setDoc(ref("cal", id), { days: entry, t });
@@ -180,21 +201,51 @@ const Store = (() => {
     if (stableJson(overview) === stableJson(next)) return;
     const pagesChanged = stableJson(overview.pages) !== stableJson(next.pages);
     overview = next;
+    watchGuestPages();
     for (const [k, v] of Object.entries(next.prefs)) if (v != null) Local.set(k, String(v));
     emit({ type: "overview", pagesChanged, remote: true });
   }
 
-  function applyDocs(type, snap, initial) {
+  function applyDoc(type, id, data) {
     const { map, read } = kinds[type];
+    if (busy(type + ":" + id)) return;
+    const prev = map.get(id), next = read(data || {});
+    if (stableJson(prev || read({})) === stableJson(next)) return;
+    if (prev?.share) noteDroppedImages(JSON.stringify(prev), JSON.stringify(next));
+    if (data) map.set(id, next);
+    else map.delete(id);
+    emit({ type, id, remote: true });
+  }
+
+  function applyDocs(type, snap, initial) {
     const changes = initial ? snap.docs.map((doc) => ({ doc })) : snap.docChanges();
-    for (const { type: change, doc } of changes) {
-      const { id } = doc;
-      if (busy(type + ":" + id)) continue;
-      const next = read(change === "removed" ? {} : doc.data());
-      if (stableJson(map.get(id) || read({})) === stableJson(next)) continue;
-      if (change === "removed") map.delete(id);
-      else map.set(id, next);
-      emit({ type, id, remote: true });
+    for (const { type: change, doc } of changes) applyDoc(type, doc.id, change === "removed" ? null : doc.data());
+  }
+
+  function dropGuestPage(id) {
+    guestWatches.get(id)?.();
+    guestWatches.delete(id);
+    if (busy("page:" + id)) flush("page:" + id);
+    pagesMap.delete(id);
+  }
+
+  function watchGuestPages() {
+    const ids = overview.pages.map((p) => p.id).filter(isGuest);
+    for (const id of guestWatches.keys()) if (!ids.includes(id)) dropGuestPage(id);
+    for (const id of ids) {
+      if (guestWatches.has(id)) continue;
+      const gone = () => {
+        pagesMap.delete(id);
+        dropGuestPage(id);
+        emit({ type: "page", id, remote: true });
+      };
+      guestWatches.set(id, () => {});
+      const stop = fb.api.onSnapshot(pageRef(id), { includeMetadataChanges: true }, (snap) => {
+        if (snap.exists()) applyDoc("page", id, snap.data());
+        else if (!snap.metadata.fromCache) gone();
+      }, gone);
+      if (guestWatches.has(id)) guestWatches.set(id, stop);
+      else stop();
     }
   }
 
@@ -287,8 +338,47 @@ const Store = (() => {
     seedPages(pages) { overview.pages = pages.map(cleanPageMeta); },
     setPages(pages) {
       overview.pages = pages.map(cleanPageMeta);
+      watchGuestPages();
       schedule("overview");
       emit({ type: "overview" });
+    },
+    isGuest,
+    pageState: (id) => (!isGuest(id) || pagesMap.has(id) ? "ready" : guestWatches.has(id) ? "loading" : "gone"),
+    share({ id, name, modes }) {
+      if (!isGuest(id)) {
+        const page = { doc: "", board: [], ...pagesMap.get(id) };
+        const token = page.share?.token || crypto.randomUUID();
+        pagesMap.set(id, { ...JSON.parse(tagImages(JSON.stringify(page))), share: { token, name, modes: [...modes] } });
+        flush("page:" + id);
+      }
+      const path = (isGuest(id) ? id : fb.uid + "/" + id) + "/" + pagesMap.get(id).share.token;
+      return location.origin + "/?share=" + encodeURIComponent(path);
+    },
+    async join() {
+      const link = Local.get("join");
+      if (!link) return null;
+      const [owner, page, token] = link.split("/");
+      try {
+        if (owner === fb.uid) {
+          Local.set("join", "");
+          return overview.pages.find((p) => p.id === page);
+        }
+        const id = owner + "/" + page;
+        await fb.api.setDoc(pageRef(id), { members: { [fb.uid]: token } }, { merge: true });
+        const { name, modes } = (await fb.api.getDoc(pageRef(id))).data().share;
+        Local.set("join", "");
+        watchGuestPages();
+        const known = ["Doc", "Calendar", "Whiteboard"].filter((m) => modes?.includes(m)).slice(0, 2);
+        return { id, name: String(name || "Shared page").slice(0, 80), modes: known.length ? known : ["Doc"] };
+      } catch (e) {
+        if (e?.code === "unavailable") {
+          toast("Couldn't open the shared page. Reload to try again.", true);
+          return null;
+        }
+        Local.set("join", "");
+        toast("That share link doesn't work. The page may have been deleted.", true);
+        return null;
+      }
     },
     getPref: (name) => overview.prefs[name] ?? Local.get(name),
     setPref(name, value) {
@@ -299,20 +389,20 @@ const Store = (() => {
     },
     getDoc: (id) => pagesMap.get(id)?.doc || "",
     setDoc(id, html) {
-      const prev = this.getDoc(id), doc = cleanHtml(html);
+      const prev = this.getDoc(id), doc = forPage(id, cleanHtml(html));
       if (prev === doc) return;
       noteDroppedImages(prev, doc);
       editPage(id, { doc });
     },
     getBoard: (id) => pagesMap.get(id)?.board || [],
     setBoard(id, items) {
-      const prev = JSON.stringify(this.getBoard(id)), next = JSON.stringify(items);
+      const prev = JSON.stringify(this.getBoard(id)), next = forPage(id, JSON.stringify(items));
       if (prev === next) return;
       noteDroppedImages(prev, next);
       editPage(id, { board: JSON.parse(next) });
     },
     deletePage(id) {
-      if (!pagesMap.has(id)) return;
+      if (isGuest(id) || !pagesMap.has(id)) return;
       noteDroppedImages(JSON.stringify(pagesMap.get(id)), null);
       pagesMap.delete(id);
       schedule("page:" + id);
@@ -362,7 +452,8 @@ function blobToBase64(blob) {
 
 async function readImageDoc(id) {
   const fb = Store.fb();
-  const snap = await fb.api.getDoc(fb.api.doc(fb.db, "users", fb.uid, "img", id));
+  const [image, owner = fb.uid] = id.split("_");
+  const snap = await fb.api.getDoc(fb.api.doc(fb.db, "users", owner, "img", image));
   return snap.exists() ? snap.data() : null;
 }
 
@@ -462,6 +553,7 @@ function noteDroppedImages(before, after) {
 async function sweepImages() {
   const orphans = loadOrphans();
   if (!orphans.size || !Store.synced() || !navigator.onLine) return;
+  if (Store.getPages().some((p) => Store.pageState(p.id) !== "ready")) return;
   const used = new Set();
   imageIds(JSON.stringify(Store.exportAll()), used);
   const fb = Store.fb(), api = fb.api;

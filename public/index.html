@@ -86,6 +86,7 @@ function showForm() {
   loading.hidden = true;
   form.hidden = false;
   input.focus();
+  if (Local.get("join")) say("Sign in to open the page shared with you.");
 }
 
 let pendingLink = isSignInWithEmailLink(auth, location.href) ? location.href : null;

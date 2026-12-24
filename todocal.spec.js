@@ -16,7 +16,7 @@ test.beforeEach(async ({page})=>{
     if (path==='/') return route.fulfill({contentType:'text/html',body:fs.readFileSync('public/index.html','utf8').split('<script type="module">')[0]})
     if (path.endsWith('store-firebase.js')) return route.fulfill({contentType:'text/javascript',body:fs.readFileSync('public/new/js/store-firebase.js','utf8')+`
       window.fbResolve({uid:'test',api:{
-        doc:(a,b,c,coll,id)=>typeof b==='string'?{coll,id}:{coll:a.coll,id:crypto.randomUUID().replaceAll('-','')},
+        doc:(a,b,c,coll,id)=>typeof b==='string'?{coll:c==='test'?coll:c+'/'+coll,id}:{coll:a.coll,id:crypto.randomUUID().replaceAll('-','')},
         collection:(db,user,uid,coll)=>({coll}),
         serverTimestamp:()=>0,
         getDocs:async({coll})=>{
@@ -34,7 +34,7 @@ test.beforeEach(async ({page})=>{
           const docs=Object.keys(localStorage).filter(k=>k.startsWith(prefix)).map(k=>({id:k.slice(prefix.length),data:()=>JSON.parse(localStorage.getItem(k))}))
           return fn({metadata:{},docs,docChanges:()=>[]})
         },
-        setDoc:async(ref,v,opts)=>{const k='fb:'+ref.coll+':'+ref.id;localStorage.setItem(k,JSON.stringify({...opts?.merge&&JSON.parse(localStorage.getItem(k)),...v}));if(window.hang) await new Promise(()=>{})},
+        setDoc:async(ref,v,opts)=>{if(v.members&&JSON.parse(localStorage.getItem('fb:'+ref.coll+':'+ref.id))?.share.token!==v.members.test) throw {code:'permission-denied'};const k='fb:'+ref.coll+':'+ref.id;localStorage.setItem(k,JSON.stringify({...opts?.merge&&JSON.parse(localStorage.getItem(k)),...v}));if(window.hang) await new Promise(()=>{})},
         deleteDoc:async(ref)=>localStorage.removeItem(ref.coll==='img'?ref.id:'fb:'+ref.coll+':'+ref.id),
         increment:n=>n,
         writeBatch:()=>{const ops=[];return {
@@ -597,4 +597,74 @@ test('a failed read of older notes does not start an empty workspace',async({pag
   await p.evaluate(()=>localStorage.removeItem('failReads'))
   await p.reload()
   await expect(p.locator('.doc')).toContainText('Precious')
+})
+test('sharing a page copies a link and keeps the page when it is emptied',async({page:p})=>{
+  await p.evaluate(()=>{ navigator.clipboard.writeText=async text=>{ window.copied=text } })
+  await p.keyboard.type('Plan')
+  await p.locator('.title').first().click()
+  await p.locator('[title="Copy share link"]').click()
+  await expect(p.locator('#toast')).toContainText('Link copied')
+  const saved=()=>p.evaluate(()=>JSON.parse(localStorage.getItem('fb:pages:planner')))
+  const {share,doc}=await saved()
+  expect(doc).toContain('Plan')
+  expect(share).toMatchObject({name:'Notes',modes:['Doc','Calendar']})
+  expect(new URL(await p.evaluate(()=>window.copied)).searchParams.get('share')).toBe('test/planner/'+share.token)
+  await p.evaluate(()=>{ Store.setDoc('planner','<figure source="fbimg:abc"></figure>'); return Store.flushAll() })
+  expect((await saved()).doc).toContain('fbimg:abc_test"')
+  await p.evaluate(()=>{ Store.setDoc('planner',''); return Store.flushAll() })
+  expect((await saved()).share).toEqual(share)
+})
+test('opening a share link adds the page, saves edits to its owner and can only remove it',async({page:p})=>{
+  const token='0123456789abcdef0123', key='fb:owner/pages:planner'
+  await p.evaluate(([key,token])=>localStorage.setItem(key,JSON.stringify({doc:'<p>Trip</p>',board:[],share:{token,name:'Notes',modes:['Doc']}})),[key,token])
+  const link='http://localhost/?share='+encodeURIComponent('owner/planner/'+token)
+  await p.goto(link)
+  const current=p.locator('nav .current .page')
+  await expect(current).toHaveText('Notes (shared)')
+  await expect(p).toHaveURL('http://localhost/')
+  await expect(p.locator('.doc')).toContainText('Trip')
+  await p.locator('.doc .ProseMirror').click()
+  await p.keyboard.press('End')
+  await p.keyboard.type(' plan')
+  await p.evaluate(()=>Store.flushAll())
+  const saved=()=>p.evaluate(key=>JSON.parse(localStorage.getItem(key)),key)
+  expect(await saved()).toMatchObject({doc:'<p>Trip plan</p>',members:{test:token},share:{token}})
+  await p.goto(link)
+  await expect(current).toHaveText('Notes (shared)')
+  await expect(p.locator('nav .page')).toHaveCount(3)
+  await p.locator('.title').first().click()
+  await expect(p.locator('[title="Delete page"]')).toHaveCount(0)
+  await p.locator('[title="Remove page"]').click()
+  await p.locator('#confirm-ok').click()
+  await expect(p.locator('nav .page')).toHaveText(['Notes','Vision Board'])
+  await p.evaluate(()=>Store.flushAll())
+  expect((await saved()).doc).toBe('<p>Trip plan</p>')
+  await p.goto(link)
+  await expect(p.locator('.doc')).toContainText('Trip plan')
+  await p.evaluate(()=>{ window.watchers.planner({metadata:{},exists:()=>false}) })
+  await expect(p.locator('.doc')).toHaveText('This shared page is no longer available.')
+  await expect(p.locator('.doc .ProseMirror')).toHaveCount(0)
+})
+test('a wrong share link adds nothing',async({page:p})=>{
+  await p.goto('http://localhost/?share=owner%2Fplanner%2Fwrong')
+  await expect(p.locator('#toast')).toContainText("doesn't work")
+  await expect(p.locator('nav .page')).toHaveCount(2)
+})
+test('Tab moves between day cards in every zoom level',async({page:p})=>{
+  const focused=()=>p.evaluate(()=>document.activeElement.matches('.ProseMirror')&&document.activeElement.closest('article')?.id)
+  for (const zoom of ['detail','week']) {
+    if (zoom==='week') await p.locator('[title="Zoom out calendar"]').click()
+    await p.locator('article.now .ProseMirror').click()
+    const start=await focused()
+    const ids=[start]
+    for (let i=0;i<9;i++) {
+      await p.keyboard.press('Tab')
+      ids.push(await focused())
+    }
+    expect(new Set(ids).size).toBe(10)
+    expect(ids).toEqual([...ids].sort())
+    await expect(p.locator('#'+ids[9])).toBeInViewport()
+    for (let i=0;i<9;i++) await p.keyboard.press('Shift+Tab')
+    expect(await focused()).toBe(start)
+  }
 })

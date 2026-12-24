@@ -65,6 +65,7 @@ section {flex:1;container-type:inline-size}
 @container (max-width:32rem) {.tools:has(.formats)>button:nth-of-type(n+4):not(.overflow) {display:none}}
 @container (max-width:22rem) {.tools:has(.formats)>button:not(.overflow),.title span {display:none}}
 .doc,.calendar,.whiteboard {overflow:auto;flex:1;min-height:0}
+.notice {padding:1rem;text-align:center}
 .editor {min-width:0}
 .ProseMirror {outline:none;position:relative;font:1em/1.65 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere;tab-size:4;font-variant-ligatures:none}
 .doc>.editor {min-height:100%;display:grid;grid-template-columns:minmax(0,1fr)}
