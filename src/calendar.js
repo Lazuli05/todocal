@@ -136,7 +136,7 @@ export function calendar(body) {
       }
       const row=el(null,'article',iso===keyFor(today())?'now':'')
       row.id='day-'+iso
-      row.onfocusin=()=>anchor=date
+      row.addEventListener('focusin',()=>anchor=date)
       const stamp=button(row,DOW_SHORT[date.getDay()],'Open '+fmtDay(iso),()=>{anchor=date;change(-1)},'stamp')
       stamp.disabled=!level
       el(stamp,'strong','',date.getDate())

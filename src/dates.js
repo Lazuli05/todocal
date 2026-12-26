@@ -1,7 +1,9 @@
 import { Node, InputRule } from '@tiptap/core'
 import { pages, openPage } from './app'
 import { openDate } from './calendar'
-import { json, el, button, field, dialog } from './ui'
+import { TextSelection } from '@tiptap/pm/state'
+import { json, el, button } from './ui'
+import { starts } from './suggest'
 
 function day(word) {
   if (/^\d{4}-\d\d-\d\d$/.test(word)) return keyFor(parseKey(word))===word ? parseKey(word) : null
@@ -18,24 +20,39 @@ function token([,prefix,a,b]) {
   if (end>=start) return {kind:prefix,date:keyFor(start),until:keyFor(end)}
 }
 export function choose(editor) {
-  const d=dialog('Insert link')
-  const row=el(d,'div','choices')
-  const start=field(row,'date',keyFor(today()),v=>{ if(end.value<v) end.value=v })
-  const end=field(row,'date',start.value,()=>{})
-  start.setAttribute('aria-label','Start date')
-  end.setAttribute('aria-label','End date')
-  const add=attrs=>{
-    d.close()
-    editor.chain().focus().insertContent([{type:'reference',attrs},{type:'text',text:' '}]).run()
-  }
-  const actions=el(d,'div','choices')
-  for (const [kind,label] of [['@','Date or range'],['@!','Countdown'],['@@','Live list']]) button(actions,label,label,()=>{
-    if (!start.value || (kind!=='@!' && end.value<start.value)) return toast('Choose a valid date range.')
-    add({kind,date:start.value,until:kind==='@!'?start.value:end.value})
-  })
-  el(d,'h3','','Pages')
-  for (const p of pages) button(d,p.name,'Link to '+p.name,()=>add({kind:'page',target:p.id}),'page')
+  editor.chain().focus().command(({tr})=>{
+    if (!(tr.selection instanceof TextSelection)) tr.setSelection(TextSelection.near(tr.selection.$to))
+    const {$from,from,to}=tr.selection
+    tr.insertText(/[\w@]/.test($from.nodeBefore?.text?.at(-1)||'')?' @':'@',from,to)
+    return true
+  }).run()
 }
+const chip=attrs=>c=>c.insertContent([{type:'reference',attrs},{type:'text',text:' '}])
+const entry=attrs=>({name:label(attrs),run:chip(attrs)})
+const targets=q=>pages.filter(p=>starts(p.name,q)).map(p=>entry({kind:'page',target:p.id}))
+const words=['today','tomorrow','monday','tuesday','wednesday','thursday','friday','saturday','sunday','yesterday']
+function upcoming(q) {
+  if (!/^\d+(-\d+){0,2}$/.test(q)) return
+  const now=today(), parts=q.split('-').map(Number)
+  const [y,m,d]=parts[0]>999?[parts[0],parts[1]||1,parts[2]||1]:[null,parts.length>1?parts[0]:null,parts.at(-1)]
+  let date=new Date(y??now.getFullYear(),(m??now.getMonth()+1)-1,d)
+  if (!y&&date<now) date=new Date(now.getFullYear()+(m?1:0),m?m-1:now.getMonth()+1,d)
+  if (date.getDate()===d&&(!m||date.getMonth()===m-1)) return keyFor(date)
+}
+export const dates={find:/(?<![\w@])(@@|@!|@)([\w-]*)$/,items([,kind,text]) {
+  const q=text.toLowerCase(), near=upcoming(q), typed=pattern.exec(kind+q+' ')
+  const out=words.filter(w=>w.startsWith(q)).map(w=>{
+    const date=keyFor(day(w))
+    return {name:w[0].toUpperCase()+w.slice(1),hint:fmtDay(date),run:chip({kind,date,until:date})}
+  })
+  const exact=!out.length&&(typed&&token(typed)||near&&{kind,date:near,until:near})
+  if (exact) out.push({...entry(exact),name:fmtDay(exact.date)+(exact.until>exact.date?' – '+fmtDay(exact.until):''),hint:relDay(exact.date)})
+  if (kind!=='@') return out
+  const more=[['Countdown','@!'],['Live list','@@']].filter(([name])=>starts(name,q)).map(([name,hint])=>({name,hint,run:c=>c.insertContent(hint)}))
+  out.splice(q?out.length:2,0,...more)
+  return [...out,...targets(q)]
+}}
+export const links={find:/(?<!\S)<(|[^<>\s][^<>]*)$/,items:([,q])=>targets(q.toLowerCase())}
 const http=/^https?:\/\//i
 function web(text) {
   const [,address,name]=text.trim().match(/^(\S+?)(?:\((.+)\))?$/s)||[]
