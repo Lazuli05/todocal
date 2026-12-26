@@ -12,4 +12,12 @@ const test=base.extend({page:async({page},use)=>{
   await page.locator('.doc .ProseMirror').click()
   await use(page)
 }})
-module.exports={test,expect}
+const visible=(p,selector)=>p.locator('.calendar .days').evaluate((d,selector)=>{
+  const box=d.getBoundingClientRect()
+  const nodes=[...d.querySelectorAll(selector)].filter(n=>{
+    const r=n.getBoundingClientRect()
+    return r.bottom>box.top+1&&r.top<box.bottom-1&&r.right>box.left+1&&r.left<box.right-1
+  })
+  return {box:box.toJSON(),rows:nodes.map(n=>n.getBoundingClientRect().toJSON()),first:nodes[0]?.id}
+},selector)
+module.exports={test,expect,visible}

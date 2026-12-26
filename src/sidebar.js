@@ -1,7 +1,7 @@
 import { Plus, Search, Users, Ellipsis, Pencil, Link, CopyPlus, Trash2, CalendarDays } from 'lucide'
 import { $, el, button, field, sortable, mobile } from './ui'
 import { views, pages, page, configuring, save, compact, openPage, toggle, arrange, write } from './app'
-import { openDate } from './calendar'
+import { plain, reveal } from './dates'
 
 const nav=$('nav'), side=$('aside'), found=el(null,'div','found')
 const box=el(null,'label','search')
@@ -167,7 +167,7 @@ function read(html,at) {
   const t=el(null,'template')
   t.innerHTML=html
   const blocks=[...t.content.querySelectorAll('p,h1,h2,h3,h4,h5,h6,pre,div,figcaption')].filter(n=>!n.querySelector('p,div,h1,h2,h3,h4,h5,h6,pre'))
-  for (const n of blocks.length?blocks:[t.content]) if (n.textContent.trim()) lines.push({...at,text:n.textContent.trim()})
+  for (const n of blocks.length?blocks:[t.content]) if (n.textContent.trim()) lines.push({...at,text:n.textContent.trim(),plain:plain(n)})
 }
 export function search() {
   side.classList.remove('compact')
@@ -224,15 +224,4 @@ query.onkeydown=e=>{
     }
   } else return
   e.preventDefault()
-}
-function reveal({p,mode,id,date,text}) {
-  if (date) openDate(date)
-  else openPage(pages.find(o=>o.id===p.id),mode)
-  const item=id&&document.getElementById('box-'+id)
-  item?.reveal?.()
-  const root=date?document.getElementById('day-'+date):item||document.querySelector('section[data-mode="'+mode+'"]')
-  let line=[...root?.querySelectorAll('p,h1,h2,h3,h4,h5,h6,pre,figcaption,td,button,span')||[]].find(n=>n.textContent.trim()===text)
-  while (line?.matches('.folded')) line=line.previousElementSibling
-  line?.scrollIntoView({block:'center'})
-  line?.animate([{background:'var(--soft)'},{background:'transparent'}],{duration:1600})
 }

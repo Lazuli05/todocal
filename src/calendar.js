@@ -1,11 +1,11 @@
-import { Minus, Plus, X, ChevronLeft, ChevronRight, ArrowLeft } from 'lucide'
+import { X, ChevronLeft, ChevronRight } from 'lucide'
 import { $, el, button, field } from './ui'
 import { page, openPage } from './app'
 import { edit, dispose } from './editor'
-import { references, pattern, token } from './dates'
+import { references, overdue, pattern, token, patch, rewrite, append, taskOn, movable, reschedule } from './dates'
 import { pref } from './settings'
 
-let anchor=today(), view=null, fromMonth=false, level, weekends=false
+let anchor=today(), view=null, level, weekends=false, held
 const weekend=date=>date.getDay()%6===0
 const flash=row=>{
   row.scrollIntoView({block:'nearest'})
@@ -15,10 +15,7 @@ export function openDate(date) {
   anchor=parseKey(date)
   view=null
   weekends||=weekend(anchor)
-  if (level===2) {
-    level=1
-    fromMonth=true
-  }
+  if (level===2) level=1
   if (!$('section:not([hidden])>.calendar')) openPage(page,'Calendar')
   calendar($('.calendar'))
   const row=document.getElementById('day-'+date)
@@ -46,12 +43,7 @@ export function quickTask() {
     show()
     task.focus({preventScroll:true})
   }
-  function chip(word) {
-    const match=pattern.exec(' '+word+' ')
-    const t=match&&token(match)
-    if (t&&t.until<keyFor(today())&&!/\d|yest/i.test(word)) for (const k of ['date','until']) t[k]=keyFor(addDays(parseKey(t[k]),7))
-    return t
-  }
+  const chip=word=>{ const match=pattern.exec(' '+word+' '); return match&&token(match) }
   const single=word=>{ const t=chip(word); return t?.kind==='@'&&t.date===t.until&&t.date }
   function read() {
     let iso, html=''
@@ -76,21 +68,11 @@ export function quickTask() {
     e.preventDefault()
     const {iso,html}=read()
     if (!html) return task.value||form.remove()
-    const card=document.getElementById('day-'+iso), ed=card?.querySelector('.editor').editor
-    const t=el(null,'template')
-    t.innerHTML=ed?ed.getHTML():Store.getDay(iso)
-    while (t.content.lastElementChild?.matches('p:empty')) t.content.lastElementChild.remove()
-    let list=t.content.lastElementChild
-    if (!list?.matches('ul[data-type=taskList]')) {
-      list=el(t.content,'ul')
-      list.dataset.type='taskList'
-    }
-    const item=el(list,'li')
+    const card=document.getElementById('day-'+iso), item=el(null,'li')
     item.dataset.type='taskItem'
     item.dataset.checked=false
     el(item,'p').innerHTML=html
-    if (ed) ed.commands.setContent(t.innerHTML,{emitUpdate:true})
-    else Store.setDay(iso,t.innerHTML)
+    rewrite({date:iso},root=>append(root,item))
     Store.flushAll()
     if (card?.offsetParent) flash(card)
     task.value=''
@@ -101,45 +83,86 @@ export function quickTask() {
   show()
   task.focus({preventScroll:true})
 }
+function grab(e,body) {
+  const li=e.target.closest('.entries li,.previewLines span'), row=li?.closest('article,.day'), touch=e.pointerType==='touch'
+  if (!li||e.button||!e.isPrimary||held) return
+  const text=!li.line&&li.closest('.ProseMirror'), grip=e.target===li||e.target.closest('label')
+  if (text&&(e.target.closest('.refs')||!li.dataset.checked||!grip&&(!touch||text.contains(document.activeElement)))) return
+  const day=li.day||row.dataset.iso, l=li.line||taskOn(day,[...text.querySelectorAll('li[data-checked]')].filter(n=>!n.closest('.refs')).indexOf(li))
+  if (!l||!movable(l,day)) return
+  if (text&&!touch) e.preventDefault()
+  const stop=new AbortController(), days=body.querySelector('.days')
+  const listen=(type,fn,capture)=>addEventListener(type,fn,{signal:stop.signal,capture})
+  const mute=ev=>{ ev.stopPropagation(); ev.preventDefault() }
+  let {clientX:x,clientY:y}=e, ghost, aim
+  function lift() {
+    held=true
+    ghost=el(document.body,'div','ghost carried',l.text)
+    getSelection().removeAllRanges()
+    if (touch) navigator.vibrate?.(10)
+    step()
+  }
+  function target() {
+    const over=document.elementFromPoint(x,y)?.closest('.calendar :is(article,.day)')
+    if (over===aim) return
+    aim?.classList.remove('aim')
+    over?.classList.add('aim')
+    aim=over
+  }
+  function step() {
+    if (!ghost) return
+    if (!body.isConnected) return end()
+    const r=days.getBoundingClientRect(), push=(at,was,from,to)=>Math.round((at<was-9?Math.min(0,at-from-40):at>was+9?Math.max(0,at-to+40):0)/4)
+    if (x>r.left&&x<r.right) days.scrollTop+=push(y,e.clientY,r.top,r.bottom)
+    if (y>r.top&&y<r.bottom) days.scrollLeft+=push(x,e.clientX,r.left,r.right)
+    target()
+    ghost.style.transform='translate('+Math.min(x+10,innerWidth-ghost.offsetWidth-6)+'px,'+(touch?y-52:y+10)+'px)'
+    requestAnimationFrame(step)
+  }
+  function end(done) {
+    clearTimeout(timer)
+    stop.abort()
+    if (!ghost) return
+    target()
+    ghost.remove()
+    ghost=held=null
+    aim?.classList.remove('aim')
+    addEventListener('click',mute,true)
+    setTimeout(()=>removeEventListener('click',mute,true))
+    if (done&&aim) reschedule([[l,day]],aim.dataset.iso)
+  }
+  const timer=touch&&setTimeout(lift,350)
+  listen('pointermove',ev=>{
+    if (ev.pointerId!==e.pointerId) return
+    x=ev.clientX
+    y=ev.clientY
+    if (!ghost&&Math.hypot(x-e.clientX,y-e.clientY)>(touch?9:5)) touch?end():lift()
+  })
+  listen('pointerup',ev=>{ if (ev.pointerId===e.pointerId) end(true) })
+  listen('pointercancel',ev=>{ if (ev.pointerId===e.pointerId) end() })
+  listen('keydown',ev=>{ if (ghost&&ev.key==='Escape') { mute(ev); end() } },true)
+  for (const type of ['contextmenu','selectstart']) listen(type,ev=>{ if (touch||ghost) ev.preventDefault() },true)
+}
 export function calendar(body) {
   level??=Number(pref('zoom')==='last'?pref('calendarZoom'):pref('zoom'))||0
   dispose(body)
   body.observer?.disconnect()
   body.replaceChildren()
-  const tools=body.parentNode.querySelector('.tools'), sunday=pref('weekStart')==='sun'
+  const tools=body.parentNode.querySelector('.tools'), focused=tools.contains(document.activeElement), sunday=pref('weekStart')==='sun'
   const hide=!weekends&&pref('weekend')==='false', width=hide?5:7
   tools.replaceChildren()
   const monthly=level===2, unit=monthly?'month':'week'
   body.dataset.zoom=['detail','week','month'][level]
   body.style.setProperty('--days',width)
-  const controls=el(tools,'div','week'), zoom=el(tools,'div','calendarZoom')
-  const change=n=>{
-    level+=n
-    fromMonth=false
-    Store.setPref('calendarZoom',level)
-    if (level<2&&!monthly) {
-      const top=topDay()
-      body.dataset.zoom=level?'week':'detail'
-      zoom.querySelector('span').textContent=level?'Week':'Detail'
-      zoom.lastChild.disabled=!level
-      for (const stamp of body.querySelectorAll('.stamp')) stamp.disabled=!level
-      controls.querySelector('.back')?.remove()
-      measure()
-      jump(level?getWeekStart(top):anchor)
-    } else {
-      view=null
-      calendar(body)
-    }
-  }
-  button(zoom,Minus,'Zoom out calendar',()=>change(1)).disabled=monthly
-  el(zoom,'span','',['Detail','Week','Month'][level])
-  button(zoom,Plus,'Zoom in calendar',()=>change(-1)).disabled=!level
-  if (fromMonth&&!monthly) button(controls,ArrowLeft,'Back to month',()=>{
-    level=2
-    fromMonth=false
+  const controls=el(tools,'div','week'), zoom=el(tools,'div','toggles calendarZoom')
+  const zoomTo=n=>{
+    level=clamp(n,0,2)
     view=null
+    Store.setPref('calendarZoom',level)
     calendar(body)
-  },'back').append(el(null,'span','','Month'))
+  }
+  ;['Detail','Week','Month'].forEach((name,i)=>button(zoom,name,name+' view',()=>zoomTo(i)).setAttribute('aria-pressed',i===level))
+  if (focused) zoom.children[level].focus()
   button(controls,ChevronLeft,'Previous '+unit,()=>shift(-1))
   const monthLabel=el(controls,'label','month')
   const label=el(monthLabel,'span')
@@ -155,17 +178,50 @@ export function calendar(body) {
     const names=el(grid,'div','weekdays')
     for (let i=0;i<width;i++) el(names,'span','weekday',DOW_SHORT[(i+(hide||!sunday))%7])
   }
-  const days=el(grid,'div','days')
-  const weeks=[], keep=monthly?26:5
+  const days=el(grid,'div','days'), panel=monthly&&el(grid,'div','dayPanel')
+  const weeks=[], keep=()=>monthly?26:level?5:Math.max(5,Math.ceil(size()*3/(width*64))+2)
   let horizontal=false, month=-1, gliding=0, goal=0, frame=0, seen='', chosen=keyFor(anchor)
   const fit=first=>days.style.setProperty('--weeks',Math.ceil(daysBetween(getWeekStart(first),new Date(first.getFullYear(),first.getMonth()+1,1))/7))
+  const open=date=>{ anchor=date; zoomTo(monthly?0:level-1) }
+  function dayRow(date) {
+    const iso=keyFor(date), row=el(null,'article',iso===keyFor(today())?'now':''), first=date.getDate()===1
+    row.id='day-'+iso
+    row.dataset.iso=iso
+    row.classList.toggle('newMonth',first)
+    row.addEventListener('focusin',()=>anchor=date)
+    const stamp=button(row,DOW_SHORT[date.getDay()],'Open '+fmtDay(iso),()=>open(date),'stamp')
+    stamp.disabled=!level
+    el(stamp,'strong','',date.getDate())
+    if (first) el(stamp,'em','',MONTH_SHORT[date.getMonth()])
+    return row
+  }
+  function fillDay(row) {
+    const {iso}=row.dataset, area=el(row,'div','entries')
+    overdue(el(area,'details','refs overdue'),iso)
+    references(el(area,'div','refs'),iso,iso,'cal:'+iso)
+    const editor=edit(area,Store.getDay(iso),html=>Store.setDay(iso,html))
+    area.onclick=e=>{ if (e.target===area) editor.commands.focus('end') }
+  }
+  function pick(date) {
+    if (date) {
+      anchor=date
+      chosen=keyFor(date)
+      for (const cell of days.children) cell.classList.toggle('chosen',cell.dataset.iso===chosen)
+    }
+    dispose(panel)
+    panel.replaceChildren()
+    if (!panel.offsetParent) return
+    const row=dayRow(parseKey(chosen))
+    panel.append(row)
+    fillDay(row)
+  }
   function makeWeek(monday) {
     const nodes=[]
     for (let i=0;i<7;i++) {
       const date=addDays(monday,i), iso=keyFor(date)
       if (hide&&weekend(date)) continue
       if (monthly) {
-        const cell=button(null,'',fmtDay(iso),()=>openDate(iso),'day')
+        const cell=button(null,'',fmtDay(iso),()=>panel.offsetParent?iso===chosen?open(date):pick(date):openDate(iso),'day')
         cell.dataset.month=date.getMonth()
         cell.dataset.iso=iso
         cell.classList.toggle('outside',month>=0&&date.getMonth()!==month)
@@ -176,26 +232,11 @@ export function calendar(body) {
         nodes.push(cell)
         continue
       }
-      const row=el(null,'article',iso===keyFor(today())?'now':'')
-      row.id='day-'+iso
-      row.addEventListener('focusin',()=>anchor=date)
-      const stamp=button(row,DOW_SHORT[date.getDay()],'Open '+fmtDay(iso),()=>{anchor=date;change(-1)},'stamp')
-      stamp.disabled=!level
-      el(stamp,'strong','',date.getDate())
-      nodes.push(row)
+      nodes.push(dayRow(date))
     }
     return {monday,nodes}
   }
-  function fillWeek(week) {
-    if (monthly) return
-    week.nodes.forEach(row=>{
-      const iso=row.id.slice(4)
-      const area=el(row,'div','entries')
-      const editor=edit(area,Store.getDay(iso),html=>Store.setDay(iso,html))
-      area.onclick=e=>{ if (e.target===area) editor.commands.focus('end') }
-      references(el(area,'div','refs'),iso,iso,'cal:'+iso)
-    })
-  }
+  const fillWeek=week=>{ if (!monthly) week.nodes.forEach(fillDay) }
   const pos=()=>horizontal?days.scrollLeft:days.scrollTop
   const setPos=v=>horizontal?days.scrollLeft=v:days.scrollTop=v
   const size=()=>horizontal?days.clientWidth:days.clientHeight
@@ -204,7 +245,7 @@ export function calendar(body) {
   const end=n=>edge(n,horizontal?'right':'bottom')
   const steps=()=>monthly?weeks.map(w=>w.nodes[0]):weeks.flatMap(w=>w.nodes)
   const total=()=>weeks.length?end(weeks.at(-1).nodes.at(-1)):0
-  const dateOf=node=>parseKey(node.dataset.iso||node.id.slice(4))
+  const dateOf=node=>parseKey(node.dataset.iso)
   function measure() {
     horizontal=getComputedStyle(days).gridAutoFlow.startsWith('column')
   }
@@ -247,7 +288,7 @@ export function calendar(body) {
     if (gliding||!size()) return
     for (let i=0;i<12&&pos()<size();i++) addBefore()
     for (let i=0;i<24&&pos()+size()*2>total();i++) addAfter()
-    while (weeks.length>keep) {
+    while (weeks.length>keep()) {
       const first=firstVisible(), index=weeks.findIndex(w=>w.nodes.includes(first))
       if (index>weeks.length-1-index) steady(()=>drop(weeks.shift()))
       else drop(weeks.pop())
@@ -272,16 +313,16 @@ export function calendar(body) {
         view=top
         if (anchor<top||anchor>lastDay()) anchor=top
       }
-      const text=caption(top)
+      const text=caption()
       if (text!==seen) label.textContent=seen=text
     }
     picker.value=keyFor(anchor)
   }
-  function caption(top) {
-    if (monthly) return top.toLocaleDateString('en',{month:'long',year:'numeric'})
-    const first=hide?getMondayOfWeek(top):level?top:getWeekStart(top), last=addDays(first,width-1)
-    const short=d=>MONTH_SHORT[d.getMonth()]
-    return short(first)+' '+first.getDate()+' – '+(short(last)===short(first)?'':short(last)+' ')+last.getDate()+', '+last.getFullYear()
+  function caption() {
+    const p=pos(), seen=steps().filter(n=>Math.min(end(n),p+size())-Math.max(start(n),p)>=Math.min(24,end(n)-start(n)-2)).map(dateOf)
+    const [first,last]=[seen[0]||anchor,seen.at(-1)||anchor], name=d=>MONTH_SHORT[d.getMonth()]+' '+d.getDate()
+    const tail=first.getMonth()===last.getMonth()?last.getDate():name(last)
+    return name(first)+(+first===+last?'':' – '+tail)+(last.getFullYear()===today().getFullYear()?'':', '+last.getFullYear())
   }
   function rebuild(monday) {
     weeks.splice(0).forEach(drop)
@@ -338,8 +379,7 @@ export function calendar(body) {
     anchor=date
     if (monthly) {
       month=-1
-      chosen=keyFor(date)
-      for (const cell of days.children) cell.classList.toggle('chosen',cell.dataset.iso===chosen)
+      pick(date)
       return openMonth(new Date(date.getFullYear(),date.getMonth(),1))
     }
     jump(level?getWeekStart(date):date,true)
@@ -360,6 +400,39 @@ export function calendar(body) {
     frame=requestAnimationFrame(()=>{ if (!reshape()) { fill(); sync() } })
   }
   days.addEventListener('scrollend',()=>{ if (gliding&&Math.abs(pos()-goal)<2) settle() })
+  body.onpointerdown=e=>grab(e,body)
+  let pinch, swipe
+  const spread=([a,b])=>Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY)
+  body.ontouchstart=e=>{
+    const [t]=e.touches
+    pinch=e.touches.length===2&&spread(e.touches)
+    swipe=monthly&&e.touches.length===1&&!e.target.closest('.ProseMirror:focus')&&{x:t.clientX,y:t.clientY}
+  }
+  body.ontouchmove=e=>{
+    if ((held||pinch)&&e.cancelable) e.preventDefault()
+    if (held||!pinch||e.touches.length<2) return
+    const by=spread(e.touches)/pinch
+    if (by<1.4&&by>.7) return
+    pinch=0
+    zoomTo(level+(by>1?-1:1))
+  }
+  body.ontouchend=e=>{
+    const [t]=e.changedTouches
+    if (swipe&&!held&&panel.offsetParent&&Math.abs(t.clientX-swipe.x)>60&&Math.abs(t.clientX-swipe.x)>2*Math.abs(t.clientY-swipe.y)) open(parseKey(chosen))
+    swipe=null
+  }
+  body.onwheel=e=>{
+    if (!e.ctrlKey) return
+    e.preventDefault()
+    const now=e.timeStamp, next=clamp(level+Math.sign(e.deltaY),0,2)
+    if (now-(body.spun||0)>400&&next!==level) zoomTo(next)
+    body.spun=now
+  }
+  body.sync=()=>body.querySelectorAll('article').forEach(row=>{
+    const t=el(null,'template')
+    t.innerHTML=Store.getDay(row.dataset.iso)
+    patch(row.querySelector('.entries>.editor').editor,t.content,true)
+  })
   days.onwheel=e=>{
     if (!horizontal||e.ctrlKey||Math.abs(e.deltaX)>=Math.abs(e.deltaY)) return
     for (let n=e.target;n&&n!==days;n=n.parentElement) {
@@ -378,6 +451,7 @@ export function calendar(body) {
     clearTimeout(gliding)
     gliding=0
     jump(view)
+    if (panel&&!panel.firstChild===!!panel.offsetParent) pick()
     return true
   }
   body.observer=new ResizeObserver(()=>{
@@ -390,6 +464,7 @@ export function calendar(body) {
   rebuild(getWeekStart(view))
   measure()
   jump(view)
-  if (!size()) label.textContent=caption(monthly?first:view)
+  if (!size()) label.textContent=monthly?first.toLocaleDateString('en',{month:'long',year:'numeric'}):caption()
+  if (panel) pick()
   body.observer.observe(days)
 }
