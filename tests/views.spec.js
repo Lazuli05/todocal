@@ -16,6 +16,7 @@ const remote=(p,change)=>p.evaluate(async source=>{
   await Store.flushAll()
   const data=JSON.parse(localStorage.getItem('fb:pages:planner'))
   new Function('board','('+source+')(board)')(data.board)
+  localStorage.setItem('fb:pages:planner',JSON.stringify(data))
   window.watchers.pages({metadata:{},docChanges:()=>[{type:'modified',doc:{id:'planner',data:()=>data}}]})
 },change.toString())
 const middle=async locator=>{

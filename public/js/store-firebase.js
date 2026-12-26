@@ -25,23 +25,32 @@ const Store = (() => {
         ...(d.share && { share: d.share })
       })
     },
-    cal: { map: calMap, read: (d) => ({ ...d.days }) }
+    cal: { map: calMap, read: (d) => ({ ...d.days }), wrap: (days) => ({ days }) },
+    overview: { read: (d) => ({ pages: Array.isArray(d.pages) ? d.pages : [], prefs: { ...d.prefs } }) }
   };
 
   const edits = new Map();
   const timers = new Map();
   const inflight = new Map();
+  const again = new Set();
+  const held = new Map();
+  const seen = new Map();
+  const unsure = new Set();
   const failed = new Set();
   const live = new Set();
   const listeners = new Set();
   const guestWatches = new Map();
   const WRITE_DELAY = 1000;
+  const RETRY_DELAY = 5000;
+  const PASSING = ["unavailable", "aborted", "failed-precondition", "deadline-exceeded", "cancelled", "internal", "unknown"];
+  const HTML_KEY = /^(doc|html|\d{4}-\d\d-\d\d)$/;
+  const tab = crypto.randomUUID();
   let fb = null;
   let lastError = "";
   let hasOverview = false;
 
   const emit = (ev) => listeners.forEach((fn) => fn(ev));
-  const isIdle = () => !timers.size && !inflight.size && !failed.size;
+  const isIdle = () => !edits.size && !inflight.size;
   const ref = (...path) => fb.api.doc(fb.db, "users", fb.uid, ...path);
   const isGuest = (id) => id.includes("/");
   const pageRef = (id) => {
@@ -52,7 +61,7 @@ const Store = (() => {
   const forPage = (id, s) => (pagesMap.get(id)?.share ? tagImages(s) : s);
 
   function setStatus() {
-    const saving = timers.size || inflight.size;
+    const saving = !isIdle();
     const state = lastError ? "error" : !navigator.onLine ? "offline" : saving ? "saving" : "";
     syncEl.className = state;
     syncEl.textContent = { error: "Not saved", offline: "Offline", saving: "Saving" }[state] || "Saved";
@@ -77,7 +86,7 @@ const Store = (() => {
     const base = modes.filter((m) => BASE_VIEWS.includes(m));
     return {
       id, name, modes: base.length ? base : ["Doc"],
-      views: modes,
+      views: [...modes],
       ...(split != null && { split }),
       ...(split2 != null && { split2 })
     };
@@ -92,27 +101,30 @@ const Store = (() => {
   const same = (a, b) => stableJson(a) === stableJson(b);
   const plain = (v) => v && typeof v === "object" && !Array.isArray(v);
 
-  function merge(was, mine, theirs, key) {
+  function merge(was, mine, theirs, key, unsure) {
     if (same(mine, was)) return theirs;
-    if (same(theirs, was)) return mine;
+    if (same(theirs, was) || same(mine, theirs)) return mine;
     if (plain(mine) && plain(theirs)) {
       const keys = new Set([...Object.keys(theirs), ...Object.keys(mine)]);
-      return Object.fromEntries([...keys].map((k) => [k, merge(was?.[k], mine[k], theirs[k], k)]).filter(([, v]) => v !== undefined));
+      return Object.fromEntries([...keys].map((k) => [k, merge(was?.[k], mine[k], theirs[k], k, unsure)]).filter(([, v]) => v !== undefined));
     }
     if ([mine, theirs].every((l) => Array.isArray(l) && l.every((i) => i?.id))) {
       const find = (list, id) => list?.find((i) => i.id === id);
-      return [...new Set([...mine, ...theirs].map((i) => i.id))].map((id) => merge(find(was, id), find(mine, id), find(theirs, id))).filter(Boolean);
+      return [...new Set([...mine, ...theirs].map((i) => i.id))].map((id) => merge(find(was, id), find(mine, id), find(theirs, id), "", unsure)).filter(Boolean);
     }
     if (/^\d{4}-\d\d$/.test(key)) {
       const [a, b, c] = [was, mine, theirs].map((s) => (s || "").split(","));
       return Array.from({ length: Math.max(b.length, c.length) }, (_, i) => ((b[i] || "") === (a[i] || "") ? c : b)[i]).join(",").replace(/,+$/, "");
     }
+    if (HTML_KEY.test(key) && [was ?? "", mine, theirs].every((s) => typeof s === "string")) return mergeHtml(was ?? "", mine, theirs, unsure);
     return mine ?? theirs;
   }
 
+  const split = (target) => target.split(/:(.*)/s);
+
   function state(target) {
-    const [kind, id] = target.split(/:(.*)/s);
-    return kind === "overview" ? overview : kind === "prefs" ? overview.prefs : kinds[kind].map.get(id);
+    const [kind, id] = split(target);
+    return kind === "overview" ? overview : kinds[kind].map.get(id);
   }
 
   function touch(target, key, was) {
@@ -121,71 +133,166 @@ const Store = (() => {
     schedule(target);
   }
 
-  function reconcile(target, next) {
-    const own = state(target), mine = edits.get(target);
-    for (const [key, was] of mine || []) {
-      const theirs = next[key];
-      if (!inflight.has(target)) mine.set(key, theirs);
-      next[key] = inflight.has(target) ? own[key] : merge(was, own[key], theirs);
+  function put(target, next) {
+    const [type, id] = split(target), prev = state(target);
+    if (prev?.share) noteDroppedImages(JSON.stringify(prev), JSON.stringify(next));
+    if (type !== "overview") {
+      kinds[type].map.set(id, next);
+      return emit({ type, id, remote: true });
     }
-    return next;
+    overview = next;
+    watchGuestPages();
+    for (const [k, v] of Object.entries(next.prefs)) if (v != null) Local.set(k, String(v));
+    emit({ type, pagesChanged: !same(prev.pages, next.pages), remote: true });
+  }
+
+  function rebase(target, theirs, was) {
+    const prev = state(target) || kinds[split(target)[0]].read({}), mine = new Map(), next = {};
+    for (const k of new Set([...Object.keys(prev), ...Object.keys(theirs)])) {
+      const v = merge(was(k, prev), prev[k], theirs[k], k, unsure.has(target));
+      if (v === undefined) continue;
+      next[k] = v;
+      if (!same(v, theirs[k])) mine.set(k, theirs[k]);
+    }
+    if (mine.size) edits.set(target, mine);
+    else edits.delete(target);
+    if (!same(prev, next)) put(target, next);
+  }
+
+  function accept(target, data) {
+    const [type, id] = split(target), mine = edits.get(target), prev = state(target);
+    if (mine && (!prev || !data)) return;
+    if (data?.t && seen.get(target) && data.t <= seen.get(target)) return;
+    if (data) return rebase(target, kinds[type].read(data), (k, own) => (mine?.has(k) ? mine.get(k) : own[k]));
+    if (!prev) return;
+    if (prev.share) noteDroppedImages(JSON.stringify(prev), "");
+    kinds[type].map.delete(id);
+    emit({ type, id, remote: true });
+  }
+
+  function receive(target, data) {
+    if (inflight.has(target)) held.set(target, data);
+    else accept(target, data);
   }
 
   const cleanHtml = (html) => (!html || html === "<p></p>" ? "" : html);
 
   async function writeTarget(target) {
-    const { setDoc, deleteDoc, serverTimestamp } = fb.api;
-    const t = serverTimestamp(), mine = edits.get(target);
-    const pick = (all) => (mine ? Object.fromEntries([...mine.keys()].map((k) => [k, all[k] ?? ""])) : all);
-    if (target === "overview" || target === "prefs") {
-      const { pages, prefs } = overview;
-      await setDoc(ref("meta", "overview"), !hasOverview ? { pages, prefs, t } : target === "prefs" ? { prefs: pick(prefs), t } : { pages, t }, { merge: true });
-      hasOverview = true;
-      return;
+    const { runTransaction, deleteDoc, serverTimestamp } = fb.api;
+    const [kind, id] = split(target), sent = state(target), { read, wrap = (v) => v } = kinds[kind];
+    const at = kind === "page" ? pageRef(id) : kind === "cal" ? ref("cal", id) : ref("meta", "overview");
+    if (!sent) return isGuest(id) ? null : deleteDoc(at);
+    const base = new Map(edits.get(target) || Object.keys(sent).map((k) => [k]));
+    return runTransaction(fb.db, async (tx) => {
+      const snap = await tx.get(at), data = snap.exists() ? snap.data() : null;
+      const theirs = data ? read(data) : {}, out = {};
+      for (const k of data ? base.keys() : Object.keys(sent)) {
+        const v = data ? merge(base.get(k), sent[k], theirs[k], k, unsure.has(target)) ?? "" : sent[k];
+        if (!same(v, theirs[k])) out[k] = v;
+      }
+      if (!data || Object.keys(out).length) tx.set(at, { ...wrap(out), t: serverTimestamp() }, { merge: true });
+      return { sent, theirs: { ...theirs, ...out }, t: data?.t, created: !data };
+    });
+  }
+
+  async function send(target) {
+    let done;
+    try {
+      const write = writeTarget(target);
+      done = await (state(target) ? Promise.race([write, new Promise((_, no) => setTimeout(no, 30000, { code: "deadline-exceeded" }))]) : write);
+      failed.delete(target);
+      unsure.delete(target);
+      if (lastError && !failed.size) {
+        lastError = "";
+        if (toastEl.matches(".error")) closeToast();
+      }
+      if (done && state(target)) {
+        seen.set(target, done.t);
+        rebase(target, done.theirs, (k) => done.sent[k]);
+      } else if (!state(target) && (!done || isGuest(target))) edits.delete(target);
+    } catch (e) {
+      unsure.add(target);
+      if (PASSING.includes(e?.code)) {
+        if (!timers.has(target)) timers.set(target, setTimeout(flush, RETRY_DELAY, target));
+      } else {
+        failed.add(target);
+        lastError = explain(e, target);
+        toast(lastError, true, 0);
+      }
     }
-    const [kind, id] = target.split(/:(.*)/s);
-    const entry = kinds[kind].map.get(id);
-    if (kind === "page") {
-      if (!entry) return isGuest(id) ? null : deleteDoc(pageRef(id));
-      const { doc, board } = entry;
-      return setDoc(pageRef(id), { ...pick(isGuest(id) ? { doc, board } : entry), t }, { merge: true });
+    if (held.has(target)) {
+      const data = held.get(target);
+      held.delete(target);
+      if (data || !done?.created) accept(target, data);
     }
-    return setDoc(ref("cal", id), { days: pick(entry), t }, { merge: true });
+    if (edits.has(target) && !timers.has(target) && !failed.has(target)) schedule(target);
+    stash(target);
   }
 
   function flush(target) {
     clearTimeout(timers.get(target));
     timers.delete(target);
-    const sent = { ...state(target) }, mine = edits.get(target), keys = [...mine?.keys() || []];
-    const write = writeTarget(target).then(() => {
-      failed.delete(target);
-      for (const k of keys) state(target)?.[k] === sent[k] ? mine.delete(k) : mine.set(k, sent[k]);
-      if (!mine?.size) edits.delete(target);
-      if (lastError && !failed.size) {
-        lastError = "";
-        if (toastEl.matches(".error")) closeToast();
-      }
-    }, (e) => {
-      failed.add(target);
-      lastError = explain(e, target);
-      toast(lastError, true, 0);
-    }).finally(() => {
-      if (inflight.get(target) === write) inflight.delete(target);
+    stash(target);
+    if (inflight.has(target)) return void again.add(target);
+    if (!navigator.onLine && state(target)) return setStatus();
+    const run = async () => {
+      do {
+        again.delete(target);
+        await send(target);
+      } while (again.has(target) && edits.has(target));
+      inflight.delete(target);
       setStatus();
-    });
-    inflight.set(target, write);
+    };
+    inflight.set(target, null);
+    inflight.set(target, run());
     setStatus();
   }
 
   function schedule(target) {
+    const shared = target.startsWith("page:") && state(target)?.share;
+    if (shared && timers.has(target)) return;
     clearTimeout(timers.get(target));
-    timers.set(target, setTimeout(() => flush(target), WRITE_DELAY));
+    timers.set(target, setTimeout(flush, WRITE_DELAY, target));
     setStatus();
   }
 
   function flushAll() {
-    new Set([...timers.keys(), ...failed]).forEach(flush);
+    [...edits.keys()].forEach(flush);
     return Promise.all(inflight.values());
+  }
+
+  const outbox = () => "outbox:" + fb.uid + ":";
+
+  function stash(target) {
+    const mine = edits.get(target), own = state(target), key = outbox() + tab + ":" + target;
+    if (mine && own) Local.set(key, JSON.stringify({ was: Object.fromEntries(mine), now: Object.fromEntries([...mine.keys()].map((k) => [k, own[k]])) }));
+    else Local.remove(key);
+  }
+
+  function restore(key, target) {
+    const saved = Local.get(key);
+    Local.remove(key);
+    if (!saved) return;
+    const { was, now } = JSON.parse(saved), own = state(target), next = { ...(own || kinds[split(target)[0]].read({})) };
+    for (const k in now) {
+      next[k] = own ? merge(was[k], now[k], own[k], k, true) : now[k];
+      if (!same(next[k], own?.[k])) touch(target, k, own ? own[k] : was[k]);
+    }
+    if (!edits.has(target)) return;
+    unsure.add(target);
+    put(target, next);
+    stash(target);
+  }
+
+  function reopen() {
+    const { locks } = navigator;
+    locks?.request("todocal:" + tab, () => new Promise(() => {}));
+    for (const key of Local.keys(outbox())) {
+      const [, , owner, target] = key.split(/^(outbox:[^:]*:)([^:]*):/);
+      const run = () => restore(key, target);
+      if (locks) locks.request("todocal:" + owner, run);
+      else run();
+    }
   }
 
   function parseList(s) {
@@ -245,34 +352,12 @@ const Store = (() => {
   function applyOverview(snap) {
     if (!snap.exists()) return;
     hasOverview = true;
-    const { pages, prefs } = snap.data();
-    const next = reconcile("overview", { pages: Array.isArray(pages) ? pages : [], prefs: reconcile("prefs", { ...prefs }) });
-    if (same(overview, next)) return;
-    const pagesChanged = !same(overview.pages, next.pages);
-    overview = next;
-    watchGuestPages();
-    for (const [k, v] of Object.entries(next.prefs)) if (v != null) Local.set(k, String(v));
-    emit({ type: "overview", pagesChanged, remote: true });
-  }
-
-  function applyDoc(type, id, data) {
-    const { map, read } = kinds[type], target = type + ":" + id, prev = map.get(id), mine = edits.get(target);
-    if (mine && !prev) return;
-    if (!data && mine && type === "page") for (const k in prev) {
-      mine.delete(k);
-      touch(target, k);
-    }
-    const next = reconcile(target, read(data || {}));
-    if (same(prev || read({}), next)) return;
-    if (prev?.share) noteDroppedImages(JSON.stringify(prev), JSON.stringify(next));
-    if (data || mine) map.set(id, next);
-    else map.delete(id);
-    emit({ type, id, remote: true });
+    receive("overview", snap.data());
   }
 
   function applyDocs(type, snap, initial) {
     const changes = initial ? snap.docs.map((doc) => ({ doc })) : snap.docChanges();
-    for (const { type: change, doc } of changes) applyDoc(type, doc.id, change === "removed" ? null : doc.data());
+    for (const { type: change, doc } of changes) receive(type + ":" + doc.id, change === "removed" ? null : doc.data());
   }
 
   function dropGuestPage(id) {
@@ -294,7 +379,7 @@ const Store = (() => {
       };
       guestWatches.set(id, () => {});
       const stop = fb.api.onSnapshot(pageRef(id), { includeMetadataChanges: true }, (snap) => {
-        if (snap.exists()) applyDoc("page", id, snap.data());
+        if (snap.exists()) receive("page:" + id, snap.data());
         else if (!snap.metadata.fromCache) gone();
       }, gone);
       if (guestWatches.has(id)) guestWatches.set(id, stop);
@@ -361,7 +446,8 @@ const Store = (() => {
     });
 
     setStatus();
-    window.addEventListener("online", () => { setStatus(); if (failed.size) flushAll(); });
+    reopen();
+    window.addEventListener("online", () => { setStatus(); flushAll(); });
     window.addEventListener("offline", setStatus);
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState === "hidden") flushAll();
@@ -392,13 +478,13 @@ const Store = (() => {
     merge,
     getPages() {
       const held = (id) => VIEWS.slice(3).filter((v) => Store.getItems(id, v).length);
-      return overview.pages.map(({ views, modes = ["Doc"], ...p }) => ({ ...p, modes: views || [...modes, ...held(p.id)] }));
+      return overview.pages.map(({ views, modes = ["Doc"], ...p }) => ({ ...p, modes: [...(views || [...modes, ...held(p.id)])] }));
     },
     lost: () => [...pagesMap].filter(([id, p]) => !isGuest(id) && (p.doc || p.board.length) && !overview.pages.some((o) => o.id === id)).map(([id]) => id),
     seedPages(pages) { overview.pages = pages.map(cleanPageMeta); },
     setPages(pages) {
       const was = overview.pages;
-      overview.pages = pages.map(cleanPageMeta);
+      overview = { ...overview, pages: pages.map(cleanPageMeta) };
       watchGuestPages();
       touch("overview", "pages", was);
       emit({ type: "overview" });
@@ -443,11 +529,11 @@ const Store = (() => {
     },
     getPref: (name) => overview.prefs[name] ?? Local.get(name),
     setPref(name, value) {
-      const was = overview.prefs[name];
-      if (was === value) return;
-      overview.prefs[name] = value;
+      const was = overview.prefs;
+      if (was[name] === value) return;
+      overview = { ...overview, prefs: { ...was, [name]: value } };
       Local.set(name, String(value));
-      touch("prefs", name, was);
+      touch("overview", "prefs", was);
     },
     getDoc: (id) => pagesMap.get(id)?.doc || "",
     setDoc(id, html) {

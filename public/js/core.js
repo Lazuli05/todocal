@@ -11,6 +11,12 @@ const Local = {
   },
   set(k, v) {
     try { localStorage.setItem("todocal2:" + k, v); } catch (e) {}
+  },
+  remove(k) {
+    try { localStorage.removeItem("todocal2:" + k); } catch (e) {}
+  },
+  keys(start) {
+    try { return Object.keys(localStorage).filter((k) => k.startsWith("todocal2:" + start)).map((k) => k.slice(9)); } catch (e) { return []; }
   }
 };
 

@@ -392,6 +392,7 @@ test('pages, Word and Google Docs paste with links, lists and tasks but without 
 test('a web address pasted over words links them',async({page:p})=>{
   await p.keyboard.type('site plan')
   await p.keyboard.press('Shift+Home')
+  await expect.poll(()=>p.evaluate(()=>document.querySelector('.doc .editor').editor.state.selection.empty)).toBe(false)
   await paste(p,{'text/plain':'https://example.com/a_(b)'})
   await expect(p.locator('.doc .chip')).toHaveText('↗ site plan')
   expect(await p.evaluate(()=>Store.getDoc('planner'))).toContain('data-url="https://example.com/a_(b)"')

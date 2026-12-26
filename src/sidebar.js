@@ -1,8 +1,9 @@
-import { Plus, Search, Users, Ellipsis, Pencil, Link, CopyPlus, Trash2, CalendarDays, Download, Undo2 } from 'lucide'
+import { Plus, Search, Users, Ellipsis, Pencil, Link, CopyPlus, Trash2, CalendarDays, Download, Printer, Undo2 } from 'lucide'
 import { $, el, template, button, field, sortable, download, title, mobile } from './ui'
 import { rename as retitle } from './list'
 import { views, pages, page, configuring, save, compact, openPage, toggle, arrange, filled, write, heading } from './app'
 import { markdown } from './editor'
+import { print } from './print'
 import { plain, reveal, counter } from './dates'
 
 const nav=$('nav'), side=$('aside'), found=el(null,'div','found'), gone=el(null,'div','gone')
@@ -111,7 +112,10 @@ function actions(row,{id}) {
       openPage(copy)
     })
   }
-  if (Store.getDoc(id)) act(Download,'Export as Markdown','Export',()=>download(now().name+'.md','text/markdown',markdown(Store.getDoc(id))))
+  if (Store.getDoc(id)) {
+    act(Printer,'Export as PDF','PDF',()=>print(now().name,Store.getDoc(id)))
+    act(Download,'Export as Markdown','Markdown',()=>download(now().name+'.md','text/markdown',markdown(Store.getDoc(id))))
+  }
   act(Trash2,guest?'Remove page':'Delete page',guest?'Remove':'Delete',()=>remove(now()),'danger')
 }
 const edit=id=>rename(nav.querySelector('[data-id="'+id+'"] .page'),pages.find(p=>p.id===id))

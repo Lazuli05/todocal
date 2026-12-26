@@ -1,6 +1,7 @@
 import { Type, ImagePlus, MoveUpRight, Undo2, Redo2, Minus, Plus, Fullscreen, Trash2, Crop, Captions, Copy, BringToFront, SendToBack, Palette, Check, X, RotateCcw } from 'lucide'
 import { el, button, json, pickFiles } from './ui'
 import { edit, dispose } from './editor'
+import { receive } from './dates'
 import { swatches } from './list'
 import { camera } from './camera'
 import { clipboard } from './clip'
@@ -56,13 +57,19 @@ export function board(body,tools,pageId) {
   body.sync=()=>{
     if (!act?.moved) log()
     const items=Store.getItems(pageId), next=new Map(items.map(i=>[i.id,i]))
-    const busy=box=>box.pending||box===editing||box===cropping||act?.moved&&selection.includes(box)
+    const held=box=>box.pending||box===cropping||act?.moved&&selection.includes(box), busy=box=>held(box)||box===editing, before=new Map(present.map(i=>[i.id,i]))
     present=structuredClone(items)
     for (const box of all()) if (!next.has(box.item.id)&&!busy(box)) remove(box)
     for (const [id,it] of next) {
       const box=boxes.get(id)
-      if (box&&(busy(box)||equal(box.item,it))) continue
-      if (box&&box.item.src===it.src&&box.item.html===it.html) { box.item={...it}; place(box) }
+      if (box&&equal(box.item,it)) continue
+      if (box&&(busy(box)||it.type==='text'||box.item.src===it.src)) {
+        const ed=box.querySelector('.editor')?.editor
+        if (held(box)) Object.assign(box.item,Store.merge(before.get(id),box.item,it),it.html!=null&&{html:it.html})
+        else box.item={...it}
+        if (ed) receive(ed,it.html??textToHtml(it.text))
+        if (!held(box)) place(box)
+      }
       else { if (box) remove(box); mount({...it}) }
     }
     select(selection.map(b=>boxes.get(b.item.id)).filter(Boolean))
@@ -190,7 +197,7 @@ export function board(body,tools,pageId) {
       let ed
       box.fill=()=>{
         box.fill=null
-        ed=edit(box,it.html??textToHtml(it.text),html=>{
+        ed=edit(box,box.item.html??textToHtml(box.item.text),html=>{
           box.item.html=html
           grow(box)
           if (editing===box) follow()

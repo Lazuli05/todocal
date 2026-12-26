@@ -174,7 +174,7 @@ function patch(ed,root,quiet) {
   const seat=$p=>{
     let at
     if ($p.pos>=from&&$p.pos<=to) tr.doc.descendants((node,pos)=>{ if (at==null&&node.isTextblock&&node.eq($p.parent)) at=pos+1+$p.parentOffset })
-    return tr.doc.resolve(at??tr.mapping.map($p.pos))
+    return tr.doc.resolve(at??tr.mapping.map($p.pos,quiet?-1:1))
   }
   if (tr.doc.content.size===doc.content.size) tr.setSelection(Selection.fromJSON(tr.doc,selection.toJSON()))
   else if (selection instanceof TextSelection) tr.setSelection(TextSelection.between(seat(selection.$anchor),seat(selection.$head)))

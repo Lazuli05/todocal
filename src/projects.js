@@ -1,6 +1,7 @@
 import { Trash2, ChevronUp, LayoutList, Activity } from 'lucide'
 import { $, el, button, field, lift, mobile } from './ui'
 import { edit, dispose } from './editor'
+import { receive } from './dates'
 import { view, rename, adder, starter, swatches, reorder } from './list'
 import { tick } from './tracker'
 
@@ -42,6 +43,11 @@ export function projects(body,tools,pageId) {
       reorder(list,id,next)
     },moved||'')
     draw(from,id)
+  }
+  body.sync=()=>{
+    const ed=body.querySelector('.details .editor')?.editor
+    if (ed) receive(ed,items().find(i=>i.id===state.open)?.html)
+    draw()
   }
   body.drop=(node,from,over)=>{
     const {id}=node.dataset

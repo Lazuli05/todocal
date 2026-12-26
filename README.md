@@ -23,7 +23,7 @@
 
 ## Highlights
 
-- **Pages made of views**: a page shows any of **Doc**, **Calendar**, **Whiteboard**, **Tracker** and **Projects**, up to three side by side under one header. `+` adds a view, views reorder by dragging and dividers drag or take arrow keys. Pages rename in place, reorder, duplicate, share, export to `.md` and delete with Undo. Narrow windows fold the sidebar first, then show fewer views. On a phone the page list slides in from the left and views sit in a dock.
+- **Pages made of views**: a page shows any of **Doc**, **Calendar**, **Whiteboard**, **Tracker** and **Projects**, up to three side by side under one header. `+` adds a view, views reorder by dragging and dividers drag or take arrow keys. Pages rename in place, reorder, duplicate, share, export to PDF or Markdown and delete with Undo. Narrow windows fold the sidebar first, then show fewer views. On a phone the page list slides in from the left and views sit in a dock.
 - **Doc**: rich text on TipTap with Markdown shortcuts, foldable headings, checklists, highlights, tables edited in place and resizable images with captions. Blocks drag by a handle in the margin, pasted Markdown is formatted and copying gives Markdown as plain text.
 - **Dates anywhere**: `@fri` links a line to a day, `@!2027-01-01` counts down to one, `@@mon-fri` lists everything on those days and `<Page name>` links a page.
 - **Calendar**: one calendar shared by all pages, zooming between Detail, Week and Month. A day shows its own notes and every line linked to it from documents, boards and project cards. Tasks are checked off or dragged to another day right there, and overdue ones wait in one line above today.
@@ -67,7 +67,7 @@ flowchart LR
     D --> A
 ```
 
-Everything is stored under the authenticated user's `users/{uid}` path in Cloud Firestore: the page list and preferences in `meta/overview`, each page's document and the items of its other views in `pages/{pageId}`, day notes grouped by month in `cal/{YYYY-MM}`, and uploaded images, compressed client-side to WebP, in `img`. Edits are saved a second after typing stops, only the fields that changed are written, and edits from other devices are merged in. Date and page links are indexed in the browser, so calendar days and live lists need no extra reads.
+Everything is stored under the authenticated user's `users/{uid}` path in Cloud Firestore: the page list and preferences in `meta/overview`, each page's document and the items of its other views in `pages/{pageId}`, day notes grouped by month in `cal/{YYYY-MM}`, and uploaded images, compressed client-side to WebP, in `img`. Edits are saved a second after typing stops, or every second on a shared page. Each save is a transaction that merges the change into the newest saved copy, so two saves at the same moment both count. Unsaved edits are also kept in the browser and merged in later if the tab closes or the connection drops. Date and page links are indexed in the browser, so calendar days and live lists need no extra reads.
 
 ---
 
@@ -107,6 +107,7 @@ firebase deploy
 | `src/ui.js` | DOM helpers, dragging and sorting shared by every view |
 | `src/editor.js` | TipTap editor, toolbar, selection bar and block moving |
 | `src/table.js`, `src/images.js`, `src/suggest.js` | Tables, images and the `/` `@` `<` list inside the editor |
+| `src/print.js` | PDF export through the browser's print window |
 | `src/markdown.js` | Markdown to notes and back, and clean-up of pasted HTML |
 | `src/dates.js` | Date and page links, live lists, overdue tasks and moving tasks between days |
 | `src/calendar.js` | Detail, week and month calendar, quick task |
@@ -115,6 +116,7 @@ firebase deploy
 | `src/history.js` | Undo and redo for Whiteboard, Projects and Tracker |
 | `public/index.html` | Entry point, sign-in and Firebase setup |
 | `public/js/core.js` | Date helpers, local storage and messages |
+| `public/js/merge.js` | Merges the text two people changed at the same time |
 | `public/js/store-firebase.js` | Saving, syncing, sharing and image storage |
 | `public/css/app.css` | All styles |
 | `firestore.rules` | Access and size limits for owners and members of shared pages |
@@ -126,7 +128,7 @@ firebase deploy
 ## Privacy & Data
 
 - **Per-user isolation**: `firestore.rules` restricts reads and writes to the signed-in owner (`request.auth.uid == uid` with verified email), except for shared pages and images.
-- **Shared pages**: **Page actions (⋯) → Share** copies a link holding a secret token. Opening it while signed in adds that account to the page's `members`, who can edit everything on it. Only the owner can delete it. Calendar day notes stay private. Items on boards, trackers and projects merge, but if two people type in the same document at once the last save wins. Any signed-in user who knows an image's random ID can load that image.
+- **Shared pages**: **Page actions (⋯) → Share** copies a link holding a secret token. Opening it while signed in adds that account to the page's `members`, who can edit everything on it. Only the owner can delete it. Calendar day notes stay private. When several people edit at once, everyone's changes are kept, down to words typed on the same line. Any signed-in user who knows an image's random ID can load that image.
 - **Per-user limits**: The rules cap each user at 250 MB of images, using a counter in `users/{uid}/meta/usage` that every image create/delete must update in the same batch, plus 200 listed pages and 500 items per page over all its views. Images no longer used by any note are deleted the next time the app opens.
 - **Offline persistence**: Uses Firestore's multi-tab IndexedDB cache so edits remain available offline and sync automatically on reconnect.
 - **Full export**: Export your entire workspace (notes, calendar, whiteboards, and embedded images) to a single `.json` file from **Settings → Export**, and import one next to your existing pages.
