@@ -53,9 +53,10 @@ const Store = (() => {
 
   function setStatus() {
     const saving = timers.size || inflight.size;
-    syncEl.className = lastError ? "error" : saving ? "saving" : "";
-    syncEl.title = lastError || (!saving ? "All changes saved"
-      : navigator.onLine ? "Saving..." : "Offline: changes will save when you reconnect");
+    const state = lastError ? "error" : !navigator.onLine ? "offline" : saving ? "saving" : "";
+    syncEl.className = state;
+    syncEl.textContent = { error: "Not saved", offline: "Offline", saving: "Saving" }[state] || "Saved";
+    syncEl.title = lastError || (!navigator.onLine ? "Offline: changes will save when you reconnect" : saving ? "Saving..." : "All changes saved");
   }
 
   function explain(e, target) {

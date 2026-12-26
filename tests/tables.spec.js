@@ -87,6 +87,7 @@ test('suggestions insert dates, pages and blocks without stealing typing',async(
   await k.type('Title')
   await expect(doc.locator('h2')).toContainText('Title')
   await k.press('Shift+Home')
+  await p.locator('.selectionBar [title="Text color"]').click()
   await p.locator('.selectionBar [title="Red text"]').click()
   await expect(doc.locator('h2 span[style]')).toHaveCSS('color','rgb(224, 100, 95)')
 })

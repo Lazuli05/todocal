@@ -26,8 +26,16 @@ export function openDate(date) {
 }
 export function quickTask() {
   const old=$('.quick')
-  if (old) return old.contains(document.activeElement)?old.remove():old.querySelector('input').focus()
+  if (old) return old.contains(document.activeElement)?old.leave():old.querySelector('input').focus()
+  const at=document.activeElement, back=at.closest('.editor')?.editor, caret=back?.state.selection
   const form=el($('main'),'form','quick')
+  const leave=form.leave=()=>{
+    form.remove()
+    if (back&&!back.isDestroyed) {
+      back.commands.setTextSelection({from:caret.from,to:caret.to})
+      back.view.focus()
+    } else at.focus({preventScroll:true})
+  }
   let day=keyFor(today()), added
   const task=field(form,'text','',()=>{ added=null; show() })
   task.placeholder='What needs doing?  @fri sets the day'
@@ -39,7 +47,7 @@ export function quickTask() {
   date.setAttribute('aria-label','Task date')
   date.onclick=()=>date.showPicker?.()
   const shown=button(row,'','Show the added task',()=>{ const iso=added; form.remove(); openDate(iso) },'today')
-  button(form,X,'Close',()=>form.remove())
+  button(form,X,'Close',leave)
   function choose(iso) {
     day=iso
     task.value=task.value.split(/\s+/).filter(w=>!single(w)).join(' ')
@@ -71,11 +79,11 @@ export function quickTask() {
     shown.hidden=!added
     shown.textContent=added?'Added to '+relDay(added)+' · Show':''
   }
-  form.onkeydown=e=>{ if (e.key==='Escape') form.remove() }
+  form.onkeydown=e=>{ if (e.key==='Escape') leave() }
   form.onsubmit=e=>{
     e.preventDefault()
     const {iso,html}=read()
-    if (!html) return task.value||form.remove()
+    if (!html) return task.value||leave()
     const card=document.getElementById('day-'+iso), ed=card?.querySelector('.editor').editor
     const t=el(null,'template')
     t.innerHTML=ed?ed.getHTML():Store.getDay(iso)

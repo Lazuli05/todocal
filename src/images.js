@@ -64,7 +64,7 @@ function pasted(data) {
 }
 export const Picture=Node.create({
   name:'picture',group:'block',atom:true,draggable:true,
-  addAttributes:()=>({source:{default:null},size:{default:65},align:{default:'center'}}),
+  addAttributes:()=>({source:{default:null},size:{default:65},align:{default:'center'},caption:{default:null}}),
   parseHTML:()=>[{tag:'figure[source]'}],
   renderHTML:({HTMLAttributes})=>['figure',HTMLAttributes],
   addNodeView:()=>({node,editor,getPos})=>{
@@ -72,6 +72,7 @@ export const Picture=Node.create({
     dom.contentEditable='false'
     const frame=el(dom,'span','frame')
     const img=el(frame,'img')
+    const note=el(dom,'figcaption')
     img.alt='Loading image…'
     img.draggable=false
     if (previews.has(node.attrs.source)) img.src=previews.get(node.attrs.source)
@@ -79,6 +80,7 @@ export const Picture=Node.create({
     function apply(n) {
       dom.style.textAlign=n.attrs.align
       frame.style.width=clamp(+n.attrs.size,8,100)+'%'
+      note.textContent=n.attrs.caption||''
     }
     for (const side of [-1,1]) el(frame,'i',side<0?'grip left':'grip').onpointerdown=e=>{
       const start=frame.offsetWidth, zoom=frame.getBoundingClientRect().width/start

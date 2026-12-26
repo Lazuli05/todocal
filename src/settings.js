@@ -1,7 +1,7 @@
 import { Download, Upload, LogOut } from 'lucide'
-import { $, el, button, field } from './ui'
-import { pages, views, save, render } from './app'
-import { addPage } from './sidebar'
+import { $, el, button, field, download, mobile } from './ui'
+import { pages, views, save, render, configuring } from './app'
+import { addPage, sidebar } from './sidebar'
 
 const defaults={
   accent:'#639afb',scale:100,collapsed:'false',calendarZoom:0,start:'last',still:'false',spellcheck:'false',hideDone:'false',
@@ -32,8 +32,8 @@ export function theme() {
   $('meta[name=theme-color]').content=getComputedStyle(root).getPropertyValue('--side')
 }
 const shortcuts=[
-  ['Ctrl K','Search pages and notes'],['Ctrl .','Add a task'],['Ctrl \\','Show or hide the sidebar'],['Alt ↑ / ↓','Previous or next page · with Shift, move the page'],['F2','Rename the page'],
-  ['#  ##  ###','Heading · click its chevron to fold'],['-  []  1.','Lists · press Space after a marker'],['---','Divider followed by Space'],['**bold**  *italic*  ~~strike~~','Wrap text to format'],['Backspace','Undo a shortcut immediately'],['Enter twice','Leave a list'],['Esc','Clear typing styles or exit a table'],['Ctrl B / I / U','Bold, italic, underline'],['Ctrl S','Strikethrough selection or current line'],['Tab / Shift Tab','Indent lists or move between cells and days'],['@today  @fri  @mon-fri','Link a line to dates in this week'],['@!2027-01-01','Countdown to a date'],['@@today  @@mon-fri','Show live entries · Space to finish'],['<Page name>','Link to a page'],['/','Insert a block at the start of a line'],['| a | b |  |||','Table'],['==text==','Highlight'],['Ctrl + scroll','Zoom the board · scroll or hold Space and drag to pan'],['Shift + drag','Select several board items']
+  ['Ctrl K','Search pages and notes'],['Ctrl .','Add a task'],['Ctrl \\','Show or hide the sidebar'],['Alt ↑ / ↓','Move the block or list item · outside text, previous or next page · with Shift, move the page'],['F2','Rename the page'],
+  ['#  ##  ###','Heading · click its chevron to fold'],['-  []  1.','Lists · press Space after a marker'],['---','Divider followed by Space'],['**bold**  *italic*  ~~strike~~','Wrap text to format'],['Backspace','Undo a shortcut immediately'],['Enter twice','Leave a list'],['Esc','Clear typing styles or exit a table'],['Ctrl B / I / U','Bold, italic, underline'],['Ctrl S','Strikethrough selection or current line'],['Ctrl Enter','Check a task · fold a heading'],['Ctrl V','Pasted Markdown is formatted · with Shift, plain text'],['Tab / Shift Tab','Indent lists or move between cells and days'],['@today  @fri  @mon-fri','Link a line to dates in this week'],['@!2027-01-01','Countdown to a date'],['@@today  @@mon-fri','Show live entries · Space to finish'],['<Page name>','Link to a page'],['/','Insert a block at the start of a line'],['| a | b |  |||','Table'],['==text==','Highlight'],['Ctrl + scroll','Zoom the board · scroll or hold Space and drag to pan'],['Shift + drag','Select several board items']
 ]
 export function settings(body) {
   let group
@@ -73,7 +73,7 @@ export function settings(body) {
   for (const [title,color] of Object.entries({Blue:'#639afb',Violet:'#8b7cf6',Pink:'#d879c9',Coral:'#ef7b6c',Amber:'#e0a03c',Green:'#4fb286',Teal:'#3bb0c9',Grey:'#8a94a6'})) {
     const b=button(accent,'',title,()=>{ set('accent',color); own() },'swatch')
     b.value=color
-    b.style.background=color
+    b.style.color=color
   }
   const custom=field(accent,'color',pref('accent'),v=>{ set('accent',v); own() })
   custom.title=custom.ariaLabel='Custom accent'
@@ -87,6 +87,9 @@ export function settings(body) {
   pick('Line width','docWidth',{full:'Full',readable:'Readable'})
   onoff('Spellcheck','spellcheck')
   onoff('Hide completed tasks','hideDone')
+  const sample=el(group,'div','sample')
+  sample.inert=true
+  sample.innerHTML='<div class="ProseMirror"><h2>Weekend plan</h2><p>Pack light and check the forecast before leaving.</p><ul data-type="taskList"><li data-checked="true"><label><input type="checkbox" checked></label><div><p>Charge the bike lights</p></div></li><li data-checked="false"><label><input type="checkbox"></label><div><p>Book the cabin <span class="chip">'+fmtDay(keyFor(addDays(today(),2)))+'</span></p></div></li></ul></div>'
   section('Calendar')
   pick('Week starts on','weekStart',{mon:'Monday',sun:'Sunday'})
   onoff('Show weekends','weekend')
@@ -94,42 +97,44 @@ export function settings(body) {
   section('General')
   const start=el(row('Open on','From the next start'),'select')
   start.ariaLabel='Open on'
-  for (const p of [{id:'last',name:'Last page'},...pages]) el(start,'option','',p.name).value=p.id
-  start.value=pref('start')
-  if (!start.value) start.value='last'
+  const list=()=>{
+    start.replaceChildren()
+    for (const p of [{id:'last',name:'Last page'},...pages]) el(start,'option','',p.name).value=p.id
+    start.value=pref('start')
+    if (!start.value) start.value='last'
+  }
+  list()
   start.onchange=()=>set('start',start.value)
-  const data=row('Backup','Imported pages are added next to yours')
-  button(data,Download,'Export backup',download).append('Export')
+  const data=row('Backup','Imported pages are added next to yours'), note=data.parentNode.querySelector('small')
+  note.role='status'
+  button(data,Download,'Export backup',backup).append('Export')
   button(data,Upload,'Import backup',()=>{
     const f=el(null,'input')
     f.type='file'
     f.accept='.json,application/json'
-    f.onchange=()=>f.files[0].text().then(restore).catch(()=>toast('That file is not a Todocal backup.',true))
+    f.onchange=()=>f.files[0].text().then(restore).catch(()=>'That file is not a Todocal backup.').then(text=>{ if (text) note.textContent=text; list() })
     f.click()
   }).append('Import')
   button(row('Account'),LogOut,'Sign out',signOutNow).append('Sign out')
-  section('Shortcuts')
-  group.classList.add('wide')
-  const help=el(group,'dl')
+  const keys=el(el(body,'section','wide'),'details')
+  keys.open=!mobile.matches
+  el(keys,'summary','','Shortcuts')
+  const help=el(keys,'dl')
   for (const [keys,desc] of shortcuts) {
     const pair=el(help,'div')
     el(pair,'dt','',keys)
     el(pair,'dd','',desc)
   }
 }
-async function download() {
+async function backup() {
   const data=Store.exportAll()
   data.images={}
   for (const id of new Set(JSON.stringify(data).match(/fbimg:[\w-]+/g))) data.images[id]=await imageDataUrl(id)
-  const a=el(null,'a')
-  a.href=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}))
-  a.download='todocal-'+keyFor(today())+'.json'
-  a.click()
-  setTimeout(()=>URL.revokeObjectURL(a.href),5000)
+  download('todocal-'+keyFor(today())+'.json','application/json',JSON.stringify(data))
 }
 async function restore(text) {
   const {overview,pages:docs,cal={},images={}}=JSON.parse(text), ids={}, moved={}
-  if (pages.length+overview.pages.length>200) return toast('That would go over the limit of 200 pages.',true)
+  if (pages.length+overview.pages.length>200) return 'That would go over the limit of 200 pages.'
   for (const ref in images) {
     if (!images[ref].startsWith('data:image/')||await imageUrl(ref)) continue
     const copy=await uploadImage(dataUrlToBlob(images[ref]))
@@ -153,6 +158,6 @@ async function restore(text) {
     if (/^\d{4}-\d\d-\d\d$/.test(iso)&&!mine.includes(html)) Store.setDay(iso,mine+html)
   }
   save()
-  render()
-  toast('Imported '+added.length+(added.length===1?' page.':' pages.'))
+  configuring?sidebar():render()
+  return 'Imported '+added.length+(added.length===1?' page.':' pages.')
 }

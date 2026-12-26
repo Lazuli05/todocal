@@ -54,7 +54,7 @@ export const dates={find:/(?<![\w@])(@@|@!|@)([\w-]*)$/,items([,kind,text]) {
 }}
 export const links={find:/(?<!\S)<(|[^<>\s][^<>]*)$/,items:([,q])=>targets(q.toLowerCase())}
 const http=/^https?:\/\//i
-function web(text) {
+export function web(text) {
   const [,address,name]=text.trim().match(/^(\S+?)(?:\((.+)\))?$/s)||[]
   if (/^(https?:\/\/)?(localhost|([\w-]+\.)+[a-z]{2,})(:\d+)?([/?#]\S*)?$/i.test(address)) return {kind:'url',url:http.test(address)?address:'https://'+address,name:name?.trim()||null}
 }

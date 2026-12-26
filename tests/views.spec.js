@@ -80,7 +80,7 @@ test('habits are renamed, reordered, deleted and brought back in place',async({p
   await names.nth(1).click()
   await p.locator('.rename button').click()
   await expect(names).toHaveText(['Water','Run'])
-  await p.locator('#toast button').click()
+  await p.locator('#toast-btn').click()
   await expect(names).toHaveText(['Water','Read books!','Run'])
 })
 test('the tracker moves on at midnight and scrolls back through history',async({page:p})=>{
@@ -162,7 +162,7 @@ test('a slot is named inline and deleting it only returns its cards to the shelf
   await p.locator('.rename button').click()
   await expect(p.locator('.slot')).toHaveCount(0)
   await expect(p.locator('.shelf .card')).toContainText('Biking')
-  await p.locator('#toast button').click()
+  await p.locator('#toast-btn').click()
   await expect(p.locator('.slot .card')).toContainText('Biking')
 })
 test.describe('phone views',()=>{

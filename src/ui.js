@@ -8,13 +8,14 @@ export function el(parent, tag, cls='', text='') {
   parent?.append(e)
   return e
 }
-export function button(parent, icon, title, click, cls='') {
+export const icon=i=>createElement(i,{width:16,height:16,'stroke-width':1.7})
+export function button(parent, sign, title, click, cls='') {
   const b = el(parent,'button',cls)
   b.type = 'button'
   b.title = title
   b.setAttribute('aria-label',title)
-  if (typeof icon === 'string') b.textContent = icon
-  else b.append(createElement(icon,{attrs:{width:16,height:16,'stroke-width':1.7}}))
+  if (typeof sign === 'string') b.textContent = sign
+  else b.append(icon(sign))
   b.onclick = click
   return b
 }
@@ -84,5 +85,16 @@ export function field(parent,type,value,change) {
 }
 export const json = (value,fallback) => {
   try { return JSON.parse(value) ?? fallback } catch { return fallback }
+}
+export function download(name,type,parts) {
+  const a=el(null,'a')
+  a.href=URL.createObjectURL(new Blob([parts],{type}))
+  a.download=name
+  a.click()
+  setTimeout(()=>URL.revokeObjectURL(a.href),5000)
+}
+export function flash(n,block='center') {
+  n?.scrollIntoView({block})
+  n?.animate([{background:'var(--soft)'},{background:'transparent'}],{duration:700})
 }
 export const mobile=matchMedia('(max-width:760px)')

@@ -1,6 +1,7 @@
-import { Plus, Search, Users, Ellipsis, Pencil, Link, CopyPlus, Trash2, CalendarDays } from 'lucide'
-import { $, el, button, field, sortable, mobile } from './ui'
-import { views, pages, page, configuring, save, compact, openPage, toggle, arrange, write } from './app'
+import { Plus, Search, Users, Ellipsis, Pencil, Link, CopyPlus, Trash2, CalendarDays, Download } from 'lucide'
+import { $, el, button, field, sortable, download, flash, mobile } from './ui'
+import { views, pages, page, configuring, save, compact, openPage, toggle, arrange, write, heading } from './app'
+import { markdown } from './editor'
 import { openDate } from './calendar'
 
 const nav=$('nav'), side=$('aside'), found=el(null,'div','found')
@@ -32,7 +33,7 @@ export function rename(host,p,after) {
     if (keep&&target&&name&&name!==target.name) {
       target.name=unique(name,target)
       save()
-      if (p.id===page.id) $('.title span').textContent=target.name
+      heading()
     }
     sidebar()
   }
@@ -115,6 +116,7 @@ function actions(row,{id}) {
       openPage(copy)
     })
   }
+  if (Store.getDoc(id)) act(Download,'Export as Markdown','Export',()=>download(now().name+'.md','text/markdown',markdown(Store.getDoc(id))))
   act(Trash2,guest?'Remove page':'Delete page',guest?'Remove':'Delete',()=>remove(now()),'danger')
 }
 const edit=id=>rename(nav.querySelector('[data-id="'+id+'"] .page'),pages.find(p=>p.id===id))
@@ -175,7 +177,7 @@ export function search() {
   query.select()
 }
 query.onfocus=()=>{
-  if (lines.length) return
+  lines=[]
   for (const p of pages) {
     read(Store.getDoc(p.id),{p,mode:'Doc'})
     for (const mode in views) for (const item of mode==='Doc'?[]:Store.getItems(p.id,mode)) {
@@ -185,7 +187,9 @@ query.onfocus=()=>{
     }
   }
   for (const date of Store.dayKeys().sort().reverse()) read(Store.getDay(date),{date})
+  if (query.value) find(query.value)
 }
+Store.onChange(()=>query===document.activeElement&&query.value&&query.onfocus())
 function leave() {
   query.value=''
   lines=[]
@@ -228,11 +232,13 @@ query.onkeydown=e=>{
 function reveal({p,mode,id,date,text}) {
   if (date) openDate(date)
   else openPage(pages.find(o=>o.id===p.id),mode)
-  const item=id&&document.getElementById('box-'+id)
+  const find=()=>id&&(document.getElementById('box-'+id)||$('[data-mode="'+mode+'"] [data-id="'+id+'"]'))
+  find()?.querySelector('[aria-expanded=false]')?.click()
+  const item=find(), root=date?document.getElementById('day-'+date):item||$('section[data-mode="'+mode+'"]')
   item?.reveal?.()
-  const root=date?document.getElementById('day-'+date):item||document.querySelector('section[data-mode="'+mode+'"]')
+  item?.closest('details')?.setAttribute('open','')
   let line=[...root?.querySelectorAll('p,h1,h2,h3,h4,h5,h6,pre,figcaption,td,button,span')||[]].find(n=>n.textContent.trim()===text)
+  if (line?.closest('[data-checked=true]')) document.documentElement.classList.remove('hideDone')
   while (line?.matches('.folded')) line=line.previousElementSibling
-  line?.scrollIntoView({block:'center'})
-  line?.animate([{background:'var(--soft)'},{background:'transparent'}],{duration:1600})
+  flash(line||item)
 }
