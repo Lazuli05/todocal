@@ -182,7 +182,7 @@ function selectionBar(editor) {
   return bar
 }
 function hasSelectedText({editor,state,from,to}) {
-  return editor.isEditable&&editor.view.hasFocus()&&state.selection instanceof TextSelection&&!state.selection.empty&&state.doc.textBetween(from,to).trim().length>0
+  return !editor.isDestroyed&&editor.isEditable&&editor.view.hasFocus()&&state.selection instanceof TextSelection&&!state.selection.empty&&state.doc.textBetween(from,to).trim().length>0
 }
 let last
 const current=tools=>tools.editor||(last?.offsetParent?last:$('section:not([hidden])>.doc .editor'))?.editor

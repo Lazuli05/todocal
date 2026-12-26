@@ -1,6 +1,6 @@
-import { Rows3 } from 'lucide'
-import { el, button, field } from './ui'
-import { view, rename, adder, reorder, flip, lift } from './projects'
+import { Rows3, Minus } from 'lucide'
+import { $, el, button, field } from './ui'
+import { view, rename, adder, swatches, reorder, lift } from './list'
 
 export function parse(text) {
   const [,habit,times]=text.match(/^(.+?)\s+(\d+)\s*(?:x|times)?\s*(?:\/|an? |per )\s*w(?:ee)?k?$/i)||[]
@@ -10,121 +10,138 @@ export function parse(text) {
   const count=/^\d+x?$/i.test(goal+unit)&&goal<=20
   return {label,goal:+goal,unit:/^x$/i.test(unit)?'':unit,count,typed:!count}
 }
-const read=(h,iso)=>+h.log?.[iso.slice(0,7)]?.split(',')[iso.slice(8)-1]||0
+const REST='-'
+const raw=(h,iso)=>h.log?.[iso.slice(0,7)]?.split(',')[iso.slice(8)-1]||''
+const read=(h,iso)=>+raw(h,iso)||0
 function write(h,iso,value) {
   const month=iso.slice(0,7), days=h.log?.[month]?.split(',')||[]
   while (days.length<+iso.slice(8)) days.push('')
   days[iso.slice(8)-1]=value||''
   h.log={...h.log,[month]:days.join(',').replace(/,+$/,'')}
 }
+export function tick(pageId,title,on) {
+  const habits=structuredClone(Store.getItems(pageId,'Tracker')), iso=keyFor(today())
+  const h=habits.find(h=>parse(h.name).label.toLowerCase()===title.toLowerCase())
+  if (!h||parse(h.name).typed||on&&read(h,iso)) return
+  write(h,iso,on?1:0)
+  Store.setItems(pageId,habits,'Tracker')
+  $('.tracker')?.draw()
+}
 const short=v=>v>=1000?+(v/1000).toFixed(1)+'k':v||''
+const samples=['Read','Run 3x/week','Water 8'].map((name,i)=>{
+  const h={name}
+  for (let d=0;d<21;d++) write(h,keyFor(addDays(today(),-d)),[d%6===4?REST:1,d%2?1:0,8-d*5%7][i])
+  return h
+})
 export function tracker(body,tools,pageId) {
-  const {state,items,change,update,add,remove,restore}=view(body,pageId,'Tracker')
   const day=i=>keyFor(addDays(today(),-i))
-  const week=(h,monday)=>[...Array(7).keys()].filter(i=>read(h,keyFor(addDays(monday,i)))).length
+  const week=(h,first,of=read)=>[...Array(7).keys()].filter(i=>of(h,keyFor(addDays(first,i)))).length
+  const resting=(h,iso)=>raw(h,iso)===REST
   let span=0
-  const zoom=button(tools,Rows3,'Overview',()=>{
+  const head=el(body,'div','habit days'), top=el(head,'div','name'), corner=button(top,'','Back to today',()=>body.scrollTo({left:0,behavior:'smooth'}))
+  const zoom=button(top,Rows3,'Overview',()=>{
     state.year=!state.year
     body.scrollLeft=0
     size()
     fill()
   })
-  const head=el(body,'div','habit days'), corner=button(el(head,'div','name'),'','Back to today',()=>body.scrollTo({left:0,behavior:'smooth'}))
-  const rows=el(body,'div','rows'), foot=el(body,'div','foot'), box=el(foot,'div')
+  const rows=el(body,'div','rows'), foot=el(body,'div','foot'), box=el(foot,'div'), hint=el(foot,'small')
+  const {state,change,update,add,remove,draw,items}=view(body,pageId,'Tracker',build)
   adder(box,'add','Add a habit',name=>add({name}))
-  const hint=el(foot,'small','','Try Read, Run 3x/week, Water 8 or Sleep 7.5h')
   const size=()=>{
     body.classList.toggle('year',!!state.year)
-    zoom.classList.toggle('active',!!state.year)
     zoom.setAttribute('aria-pressed',!!state.year)
   }
   function streak(h,{goal,weekly}) {
-    let n=0, d=weekly?getMondayOfWeek(today()):today()
-    const met=()=>weekly?week(h,d)>=goal:read(h,keyFor(d))>=goal
-    if (!met()) d=addDays(d,weekly?-7:-1)
-    for (;met();n++) d=addDays(d,weekly?-7:-1)
+    const step=weekly?-7:-1, met=()=>weekly?week(h,d)>=goal:read(h,keyFor(d))>=goal
+    const kept=()=>weekly?week(h,d,raw)>=goal:resting(h,keyFor(d))
+    let n=0, d=weekly?getWeekStart(today()):today()
+    if (!met()) d=addDays(d,step)
+    for (;met()||kept();d=addDays(d,step)) if (met()) n++
     return n>1?n+(weekly?'w':'d'):''
   }
   function paint(row) {
     const h=row.habit, k=parse(h.name), weeks={}, now=read(h,day(0))
+    row.style.setProperty('--tint',h.color||'')
     row.label.textContent=k.label
     row.label.title=h.name
-    row.meta.textContent=[k.weekly?week(h,getMondayOfWeek(today()))+'/'+k.goal:k.goal>1&&short(now||'0')+'/'+short(k.goal)+k.unit,streak(h,k)].filter(Boolean).join(' · ')
+    row.meta.textContent=[k.weekly?week(h,getWeekStart(today()))+'/'+k.goal:k.goal>1&&short(now||'0')+'/'+short(k.goal)+k.unit,streak(h,k)].filter(Boolean).join(' · ')
     for (const c of row.querySelectorAll('.cell[data-day]')) {
-      const iso=c.dataset.day, v=read(h,iso), monday=getMondayOfWeek(parseKey(iso))
-      const rest=!v&&k.weekly&&(weeks[monday]??=week(h,monday)>=k.goal)
-      c.style.setProperty('--fill',v?Math.max(.2,Math.min(1,v/(k.weekly?1:k.goal))):rest?.14:0)
-      c.textContent=k.count||k.typed?short(v):''
-      c.setAttribute('aria-label',k.label+', '+fmtDay(iso)+': '+(k.count||k.typed?(v||0)+' of '+k.goal+k.unit:v?'done':'not done'))
-      if (!k.count&&!k.typed) c.setAttribute('aria-pressed',!!v)
-      else c.removeAttribute('aria-pressed')
+      const iso=c.dataset.day, date=parseKey(iso), v=read(h,iso), first=getWeekStart(date), number=k.count||k.typed, rest=resting(h,iso)
+      const total=k.weekly&&(weeks[first]??=week(h,first)), ended=total&&daysBetween(first,date)===6
+      c.style.setProperty('--fill',v?Math.max(.2,Math.min(1,v/(k.weekly?1:k.goal))):total>=k.goal?.14:0)
+      c.textContent=rest?'–':number?short(v):ended?total+'/'+k.goal:''
+      c.classList.toggle('rest',rest)
+      c.setAttribute('aria-label',k.label+', '+fmtDay(iso)+': '+(rest?'rest':number?(v||0)+' of '+k.goal+k.unit:v?'done':'not done')+(ended?', '+total+' of '+k.goal+' that week':''))
+      if (number) c.removeAttribute('aria-pressed')
+      else c.setAttribute('aria-pressed',!!v)
     }
-    const all=[...rows.children].map(r=>r.habit), met=all.filter(h=>{
-      const k=parse(h.name)
-      return k.weekly?read(h,day(0))||week(h,getMondayOfWeek(today()))>=k.goal:read(h,day(0))>=k.goal
-    }).length
-    corner.today=all.length?met+'/'+all.length+' today':''
+    const due=items().map(h=>[h,parse(h.name)]).filter(([h,k])=>!resting(h,day(0))&&(!k.weekly||read(h,day(0))||week(h,getWeekStart(today()))<k.goal))
+    corner.today=due.length?due.filter(([h,k])=>read(h,day(0))>=(k.weekly?1:k.goal)).length+'/'+due.length+' today':''
     where()
   }
   function where() {
-    const width=head.children[1]?.offsetWidth, at=width?Math.round(-body.scrollLeft/width):0
-    corner.textContent=at?MONTH_SHORT[addDays(today(),-at).getMonth()]+' '+addDays(today(),-at).getFullYear()+' ›':corner.today||''
+    const width=head.children[1]?.offsetWidth, at=width?Math.round(-body.scrollLeft/width):0, date=addDays(today(),-at)
+    corner.textContent=at?MONTH_SHORT[date.getMonth()]+' '+date.getFullYear()+' ›':corner.today||''
     corner.disabled=!at
   }
   function set(row,iso,value) {
-    update(row.habit.id,h=>write(h,iso,value))
+    update(row.habit.id,h=>write(h,iso,value),'')
     write(row.habit,iso,value)
     paint(row)
   }
   function type(cell,start='') {
     const row=cell.closest('.habit'), iso=cell.dataset.day, input=field(null,'text',start||read(row.habit,iso)||'',()=>{})
-    let cancelled
     input.inputMode='decimal'
     input.className='cell'
     input.dataset.key=cell.dataset.key
     input.setAttribute('aria-label',cell.getAttribute('aria-label'))
-    const close=focus=>{
+    const close=(value,focus)=>{
       if (!input.isConnected) return
+      input.onblur=null
       input.replaceWith(cell)
-      paint(row)
+      if (value===REST||value>=0&&value<1e7) set(row,iso,value===REST?value:+value.toFixed(2))
+      else paint(row)
       if (focus) cell.focus()
     }
+    const value=()=>input.value.trim()===REST?REST:parseFloat(input.value.replace(',','.')||0)
     input.onclick=()=>input.select()
+    input.onblur=()=>setTimeout(()=>close(value()))
     input.onkeydown=e=>{
       e.stopPropagation()
-      if (e.key==='Escape') cancelled=true
       if (e.key!=='Escape'&&e.key!=='Enter') return
       e.preventDefault()
-      input.blur()
-      close(true)
+      close(e.key==='Enter'?value():null,true)
     }
-    input.onblur=()=>{
-      const v=parseFloat(input.value.replace(',','.')||0)
-      if (!cancelled&&v>=0&&v<1e7) set(row,iso,+v.toFixed(2))
-      setTimeout(close)
-    }
+    row.meta.replaceChildren()
+    button(row.meta,'Rest','Rest this day, which keeps the streak',()=>close(REST,true)).onmousedown=e=>e.preventDefault()
     cell.replaceWith(input)
     input.focus()
     if (!start) input.select()
   }
+  function less(row,iso) {
+    const v=read(row.habit,iso)
+    if (v) row.meta.prepend(button(null,Minus,'One less on '+fmtDay(iso),()=>{ set(row,iso,v-1); less(row,iso) }))
+  }
   function press(cell,exact) {
-    const row=cell.closest('.habit'), k=parse(row.habit.name), v=read(row.habit,cell.dataset.day)
+    const row=cell.closest('.habit'), iso=cell.dataset.day, k=parse(row.habit.name), v=read(row.habit,iso)
     if (k.typed||exact&&k.count) type(cell)
-    else set(row,cell.dataset.day,k.count?v+1:v?0:1)
+    else if (exact) set(row,iso,resting(row.habit,iso)?0:REST)
+    else set(row,iso,k.count?v+1:v?0:1)
+    if (k.count&&!exact) less(row,iso)
   }
   function grow(row) {
     for (let i=row.children.length-1;i<span;i++) {
-      const iso=day(i), date=parseKey(iso), first=date.getDate()===1, cls='cell'+(i?'':' now')
+      const iso=day(i), date=parseKey(iso), first=date.getDate()===1, c=el(row,row===head?'div':'button','cell'+(i?'':' now')+(+getWeekStart(date)===+date?' starts':''))
+      c.title=fmtDay(iso)
       if (row===head) {
-        const c=el(row,'div',cls+(first?' first':''),first?MONTH_SHORT[date.getMonth()]:DOW_SHORT[date.getDay()][0])
-        c.title=fmtDay(iso)
+        c.classList.toggle('first',first)
+        c.textContent=first?MONTH_SHORT[date.getMonth()]:DOW_SHORT[date.getDay()][0]
         el(c,'strong','',date.getDate())
         continue
       }
-      const c=el(row,'button',cls)
       c.type='button'
       c.tabIndex=i?-1:0
-      c.title=fmtDay(iso)
       c.dataset.day=iso
       c.dataset.key='cell '+row.habit.id+' '+iso
     }
@@ -138,40 +155,42 @@ export function tracker(body,tools,pageId) {
     }
     where()
   }
-  function draw(from) {
-    const {scrollLeft,scrollTop}=body
-    flip(rows,()=>{
-      rows.replaceChildren()
-      head.querySelectorAll('.cell').forEach(c=>c.remove())
-      const all=items()
-      hint.hidden=!!all.length
-      for (const h of all) {
-        const row=el(rows,'div','habit'), box=el(row,'div','name')
-        row.dataset.id=h.id
-        row.habit=h
-        row.label=button(box,'','',()=>rename(row.label,h.name,v=>{
-          update(h.id,it=>it.name=v)
-          h.name=v
-          paint(row)
-        },()=>remove(h.id)))
-        row.label.dataset.key='name '+h.id
-        row.meta=el(box,'small')
-        box.onpointerdown=e=>lift(e,'.tracker','.habit','.rows')
-        box.onkeydown=e=>{
-          const to=row[e.key==='ArrowUp'?'previousElementSibling':'nextElementSibling']
-          if (!e.shiftKey||!to||!['ArrowUp','ArrowDown'].includes(e.key)) return
-          e.preventDefault()
-          change(list=>reorder(list,h.id,(e.key==='ArrowUp'?to:to.nextElementSibling)?.dataset.id))
-          draw()
-        }
-      }
-      for (const row of [head,...rows.children]) grow(row)
-      body.scrollTo(scrollLeft,scrollTop)
-      where()
-    },from)
-    restore()
+  function title(row,h) {
+    const form=rename(row.label,h.name,v=>{
+      update(h.id,it=>it.name=v)
+      h.name=v
+      paint(row)
+    },()=>remove(h.id))
+    form.lastChild.before(swatches(null,h.color,color=>{
+      update(h.id,it=>it.color=color)
+      h.color=color
+      paint(row)
+    }))
   }
-  body.draw=draw
+  function build() {
+    rows.replaceChildren()
+    head.querySelectorAll('.cell').forEach(c=>c.remove())
+    const all=items()
+    hint.textContent=all.length?(matchMedia('(pointer:coarse)').matches?'Hold':'Right-click')+' a day to rest and keep the streak':'Try Read, Run 3x/week, Water 8 or Sleep 7.5h'
+    rows.inert=!all.length
+    for (const h of all.length?all:samples) {
+      const row=el(rows,'div','habit'), box=el(row,'div','name')
+      if (h.id) row.dataset.id=h.id
+      row.habit=h
+      row.label=button(box,'','',()=>title(row,h))
+      row.label.dataset.key='name '+h.id
+      row.meta=el(box,'small')
+      box.onpointerdown=e=>lift(e,'.tracker','.habit','.rows')
+      box.onkeydown=e=>{
+        const up=e.key==='ArrowUp', to=row[up?'previousElementSibling':'nextElementSibling']
+        if (!e.shiftKey||!to||!up&&e.key!=='ArrowDown') return
+        e.preventDefault()
+        change(list=>reorder(list,h.id,(up?to:to.nextElementSibling)?.dataset.id))
+        draw()
+      }
+    }
+    for (const row of [head,...rows.children]) grow(row)
+  }
   body.drop=(node,from)=>{
     change(list=>reorder(list,node.dataset.id,node.nextElementSibling?.dataset.id))
     draw(from)
@@ -197,18 +216,19 @@ export function tracker(body,tools,pageId) {
       }
       else if (move[0]>0) box.firstChild.focus()
     } else if (/^\d$/.test(e.key)&&(k.count||k.typed)) type(c,e.key)
+    else if (e.key===REST) set(row,c.dataset.day,REST)
     else if (e.key==='Backspace'||e.key==='Delete') set(row,c.dataset.day,0)
     else return
     e.preventDefault()
   }
   body.addEventListener('scroll',fill)
-  const {left,top}=state
+  const {left,top:at}=state
   size()
   draw()
   new ResizeObserver(()=>{
     fill()
     if (body.restored||!body.clientWidth) return
     body.restored=true
-    body.scrollTo(left||0,top||0)
+    body.scrollTo(left||0,at||0)
   }).observe(body)
 }

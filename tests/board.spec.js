@@ -124,6 +124,55 @@ test('an empty text box disappears when left',async({page:p})=>{
   await p.mouse.click(1000,600)
   await expect(p.locator('.box')).toHaveCount(0)
 })
+test('cards are linked by dragging a dot, arrows face the other card and undo brings both back',async({page:p})=>{
+  await openBoard(p,[card('a',60,80),card('b',500,80)])
+  await p.locator('#box-a').click()
+  const [x,y]=await middle(p,'b'), dot=await p.locator('.handles .link.s').boundingBox()
+  await pull(p,[dot.x+5,dot.y+5],x-dot.x,y-dot.y)
+  const arrow=async()=>Object.values(await boardItems(p)).find(i=>i.type==='arrow')
+  expect(await arrow()).toMatchObject({x:260,y:140,w:240,h:0,from:{id:'a',x:1},to:{id:'b',x:0}})
+  await p.keyboard.press('Escape')
+  await p.keyboard.down('Alt')
+  await pull(p,[x,y],-440,350)
+  await p.keyboard.up('Alt')
+  expect(await arrow()).toMatchObject({x:160,y:200,w:0,h:230,from:{y:1},to:{y:0}})
+  await p.locator('.boardBar [title=Undo]').click()
+  expect(await arrow()).toMatchObject({w:240,h:0})
+  await p.locator('.boardBar [title=Undo]').click()
+  expect(await arrow()).toBeUndefined()
+  await p.keyboard.press('Escape')
+  await p.locator('.boardBar [title=Arrow]').click()
+  await pull(p,[900,500],100,60)
+  expect(await arrow()).toMatchObject({w:100,h:60})
+})
+test('new cards find free space and grow with their text until resized by hand',async({page:p})=>{
+  const k=p.keyboard, last=async()=>Object.values(await boardItems(p)).at(-1)
+  await openBoard(p,[card('a',60,80)])
+  for (const name of ['one','two','three','four']) {
+    await p.locator('.boardBar [title="Text box"]').click()
+    await k.type(name)
+    await k.press('Escape')
+  }
+  const all=Object.values(await boardItems(p))
+  for (const a of all) for (const b of all) expect(a===b||a.x>=b.x+b.w+23.9||b.x>=a.x+a.w+23.9||a.y>=b.y+b.h+23.9||b.y>=a.y+a.h+23.9).toBe(true)
+  const {h}=await last()
+  await k.press('Enter')
+  for (let i=0;i<4;i++) { await k.press('Enter'); await k.type('line') }
+  const tall=(await last()).h
+  expect(tall).toBeGreaterThan(h+60)
+  await k.press('Escape')
+  const grip=await p.locator('.handles .se').boundingBox()
+  await pull(p,[grip.x+6,grip.y+6],0,60)
+  const fixed=(await last()).h
+  expect(fixed).toBeGreaterThan(tall+40)
+  await k.press('Enter')
+  for (let i=0;i<8;i++) { await k.press('Enter'); await k.type('line') }
+  expect((await last()).h).toBe(fixed)
+})
+test('a board whose items are out of view opens fitted',async({page:p})=>{
+  await openBoard(p,[card('a',4000,3000),card('b',5200,3900)])
+  for (const id of ['a','b']) await expect(p.locator('#box-'+id)).toBeInViewport({ratio:.99})
+})
 test.describe('board on a phone',()=>{
   test.use({viewport:{width:390,height:844},isMobile:true,hasTouch:true})
   test('one finger pans over items until they are selected and two fingers zoom',async({page:p,context})=>{

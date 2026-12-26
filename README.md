@@ -100,6 +100,9 @@ firebase deploy
 | `src/suggest.js` | Inline suggestion list behind `@`, `/` and `<` |
 | `src/dates.js` | Inline `@date`, `@!countdown`, `@@query`, and `<Page>` token engine and cross-page reference scanner |
 | `src/board.js` | Infinite pan-and-zoom whiteboard canvas (text boxes, croppable images, arrows) |
+| `src/camera.js`, `src/snap.js`, `src/shapes.js`, `src/photo.js`, `src/clip.js` | Whiteboard parts: view, guides, geometry, images, clipboard |
+| `src/list.js` | What Projects and Tracker share: dragging, renaming, adding, colours |
+| `src/history.js` | Undo and redo for the board, Projects and Tracker |
 | `public/index.html` | App entry point, Firebase Auth & Firestore bootstrap |
 | `public/css`, `public/js` | Stylesheet, core utilities, Firestore sync layer (`store-firebase.js`), and bundled JS output |
 | `firestore.rules` | Verified-email Firestore security rules for owners and shared-page members |

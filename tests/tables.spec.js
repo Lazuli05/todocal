@@ -34,6 +34,43 @@ test('a table is typed, resized, reordered, extended and trimmed in place',async
   await k.press('Control+z')
   await expect(head).toHaveText(['b','c','a'])
 })
+test('every cell of an active table takes the text typed after clicking it',async({page:p})=>{
+  const doc=p.locator('.doc'), cells=doc.locator('th,td')
+  await p.keyboard.type('| Course | Room | Time |')
+  await p.keyboard.press('Enter')
+  for (const text of ['Physics','CCIS','9']) { await p.keyboard.type(text); await p.keyboard.press('Tab') }
+  const names=await cells.allTextContents()
+  for (let i=0;i<names.length;i++) {
+    const b=await cells.nth(i).boundingBox()
+    await p.mouse.click(b.x+b.width/2,b.y+(i%2?7:b.height-7))
+    await p.keyboard.press('End')
+    await p.keyboard.type('+'+i)
+  }
+  await expect(cells).toHaveText(names.map((name,i)=>name+'+'+i))
+})
+test('cells travel to and from a spreadsheet and a deleted table comes back',async({page:p})=>{
+  const k=p.keyboard, doc=p.locator('.doc'), cells=doc.locator('td')
+  const clip=(type,data={})=>p.evaluate(([type,data])=>{
+    const clipboardData=new DataTransfer()
+    for (const kind in data) clipboardData.setData(kind,data[kind])
+    document.activeElement.dispatchEvent(new ClipboardEvent(type,{clipboardData,bubbles:true,cancelable:true}))
+    return clipboardData.getData('text/plain')
+  },[type,data])
+  await clip('paste',{'text/plain':'Bread\t2\r\n"Oat\nmilk"\t"1 ""big"""\r\n'})
+  await expect(cells).toHaveText(['Bread','2','Oatmilk','1 "big"'])
+  await expect(cells.nth(2).locator('p')).toHaveCount(2)
+  await cells.first().click()
+  await clip('paste',{'text/html':'<table><tr><td>Rye</td><td>3</td></tr></table>','text/plain':'Rye\t3'})
+  await expect(cells).toHaveText(['Rye','3','Oatmilk','1 "big"'])
+  await doc.locator('.track.row').first().click()
+  expect(await clip('copy')).toBe('Rye\t3')
+  await p.locator('.tableBar [title="Delete table"]').click()
+  await expect(cells).toHaveCount(0)
+  await k.type('later')
+  await p.locator('#toast button').click()
+  await expect(cells).toHaveText(['Rye','3','Oatmilk','1 "big"'])
+  await expect(doc).toContainText('later')
+})
 test('pasted images show at once, keep their place and never duplicate',async({page:p})=>{
   const k=p.keyboard, doc=p.locator('.doc'), order=()=>doc.locator('.ProseMirror').evaluate(d=>[...d.children].map(n=>n.matches('figure')?'image':n.textContent))
   await p.evaluate(()=>{
