@@ -1,6 +1,6 @@
 import { Trash2, Check, ChevronUp, LayoutList, Ban } from 'lucide'
 import { $, el, button, field, mobile } from './ui'
-import { edit, toolbar, dispose } from './editor'
+import { edit, dispose } from './editor'
 
 const states={}
 let lifted
@@ -198,7 +198,6 @@ export function projects(body,tools,pageId) {
   const {state,items,change,update,add,remove,restore}=view(body,pageId,'Projects')
   const now=()=>keyFor(today())
   let slots
-  toolbar(tools)
   const grouped=()=>String(Store.getPref('projectsGrouped'))==='true'
   const active=(c,id=c.slot)=>c.focus&&!c.done&&c.slot===id&&slots.some(s=>s.id===id)
   const zoneOf=c=>c.done?'done':active(c)?'focus '+c.slot:!grouped()?'shelf':'shelf '+(slots.some(s=>s.id===c.slot)?c.slot:'')
@@ -335,7 +334,6 @@ export function projects(body,tools,pageId) {
       body.replaceChildren()
       const all=items(), cards=all.filter(i=>i.type==='card')
       slots=all.filter(i=>i.type==='slot')
-      tools.hidden=!cards.some(c=>c.id===state.open)
       const fill=(parent,zone)=>{
         const list=el(parent,'div','cards'), own=cards.filter(c=>zoneOf(c)===zone)
         parent.dataset.zone=zone

@@ -248,9 +248,13 @@ test('calendar zoom, orientation, navigation and entries',async({page:p})=>{
   await expect(calendar).toHaveAttribute('data-zoom','detail')
 })
 
-test('the zoomed calendar scrolls freely through the weeks and months',async({page:p})=>{
+const wheel=async(p,times,by)=>{
+  await p.locator('.calendar .days').hover()
+  for (let i=0;i<times;i++) await p.mouse.wheel(0,by)
+}
+test('the zoomed calendar scrolls freely through the weeks',async({page:p})=>{
   const click=title=>p.locator('[title="'+title+'"]:visible').first().click()
-  const label=p.locator('.week .month'), days=p.locator('.calendar .days')
+  const label=p.locator('.week .month')
   const firstShown=async selector=>(await visible(p,selector)).first
   await click('Expand Calendar')
   await click('Week view')
@@ -259,19 +263,25 @@ test('the zoomed calendar scrolls freely through the weeks and months',async({pa
   const start=await label.textContent()
   const monday=await firstShown('article')
   expect(monday).toMatch(/^day-/)
-  for (let i=0;i<12;i++) { await days.hover(); await p.mouse.wheel(0,400) }
+  await wheel(p,12,400)
   await expect(label).not.toHaveText(start)
   const later=await firstShown('article')
   expect(later>monday).toBe(true)
   expect(await p.locator('article').count()).toBeLessThanOrEqual(35)
-  for (let i=0;i<30;i++) { await days.hover(); await p.mouse.wheel(0,-400) }
+  await wheel(p,30,-400)
   await expect.poll(async()=>(await firstShown('article'))<monday).toBe(true)
   await click('Go to today')
   await expect.poll(()=>firstShown('article')).toBe(monday)
   await expect(label).toHaveText(start)
+})
+test('the month calendar scrolls freely through the months',async({page:p})=>{
+  const click=title=>p.locator('[title="'+title+'"]:visible').first().click()
+  const label=p.locator('.week .month')
+  await click('Expand Calendar')
+  await p.setViewportSize({width:900,height:1100})
   await click('Month view')
   const month=await label.textContent()
-  for (let i=0;i<10;i++) { await days.hover(); await p.mouse.wheel(0,500) }
+  await wheel(p,10,500)
   await expect(label).not.toHaveText(month)
   await click('Go to today')
   await expect(label).toHaveText(month)
@@ -280,7 +290,7 @@ test('the zoomed calendar scrolls freely through the weeks and months',async({pa
   await click('Previous month')
   await expect(label).toHaveText(month)
   await p.setViewportSize({width:1280,height:700})
-  for (let i=0;i<10;i++) { await days.hover(); await p.mouse.wheel(0,500) }
+  await wheel(p,10,500)
   await expect(label).not.toHaveText(month)
 })
 

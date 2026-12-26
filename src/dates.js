@@ -4,7 +4,7 @@ import { openDate } from './calendar'
 import { legacy } from './editor'
 import { Selection, TextSelection } from '@tiptap/pm/state'
 import { DOMParser } from '@tiptap/pm/model'
-import { $, json, el, button, field } from './ui'
+import { $, json, el, button, field, flash } from './ui'
 import { starts } from './suggest'
 
 const week=['sunday','monday','tuesday','wednesday','thursday','friday','saturday']
@@ -58,7 +58,7 @@ export const dates={find:/(?<![\w@])(@@|@!|@)([\w-]*)$/,items([,kind,text]) {
 }}
 export const links={find:/(?<!\S)<(|[^<>\s][^<>]*)$/,items:([,q])=>targets(q.toLowerCase())}
 const http=/^https?:\/\//i
-function web(text) {
+export function web(text) {
   const [,address,name]=text.trim().match(/^(\S+?)(?:\((.+)\))?$/s)||[]
   if (/^(https?:\/\/)?(localhost|([\w-]+\.)+[a-z]{2,})(:\d+)?([/?#]\S*)?$/i.test(address)) return {kind:'url',url:http.test(address)?address:'https://'+address,name:name?.trim()||null}
 }
@@ -274,9 +274,9 @@ export function reveal({p,mode,id,date,text,plain:key}) {
     while (head?.matches('.folded')) head=head.previousElementSibling
     head?.querySelector('.fold')?.click()
   }
-  const line=seek()||id&&root
-  line?.scrollIntoView({block:'center'})
-  line?.animate([{background:'var(--soft)'},{background:'transparent'}],{duration:700})
+  const line=seek()
+  if (line?.closest('[data-checked=true]')) document.documentElement.classList.remove('hideDone')
+  flash(line||id&&root)
 }
 function paint(root,now,draw) {
   const state=JSON.stringify([names,now])

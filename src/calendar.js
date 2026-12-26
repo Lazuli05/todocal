@@ -1,5 +1,5 @@
 import { X, ChevronLeft, ChevronRight } from 'lucide'
-import { $, el, button, field } from './ui'
+import { $, el, button, field, flash } from './ui'
 import { page, openPage } from './app'
 import { edit, dispose } from './editor'
 import { references, overdue, pattern, token, patch, rewrite, append, taskOn, movable, reschedule } from './dates'
@@ -7,10 +7,6 @@ import { pref } from './settings'
 
 let anchor=today(), view=null, level, weekends=false, held
 const weekend=date=>date.getDay()%6===0
-const flash=row=>{
-  row.scrollIntoView({block:'nearest'})
-  row.animate([{background:'var(--soft)'},{background:'transparent'}],{duration:1200})
-}
 export function openDate(date) {
   anchor=parseKey(date)
   view=null
@@ -19,12 +15,20 @@ export function openDate(date) {
   if (!$('section:not([hidden])>.calendar')) openPage(page,'Calendar')
   calendar($('.calendar'))
   const row=document.getElementById('day-'+date)
-  if (row) flash(row)
+  if (row) flash(row,'nearest')
 }
 export function quickTask() {
   const old=$('.quick')
-  if (old) return old.contains(document.activeElement)?old.remove():old.querySelector('input').focus()
+  if (old) return old.contains(document.activeElement)?old.leave():old.querySelector('input').focus()
+  const at=document.activeElement, back=at.closest('.editor')?.editor, caret=back?.state.selection
   const form=el($('main'),'form','quick')
+  const leave=form.leave=()=>{
+    form.remove()
+    if (back&&!back.isDestroyed) {
+      back.commands.setTextSelection({from:caret.from,to:caret.to})
+      back.view.focus()
+    } else at.focus({preventScroll:true})
+  }
   let day=keyFor(today()), added
   const task=field(form,'text','',()=>{ added=null; show() })
   task.placeholder='What needs doing?  @fri sets the day'
@@ -36,7 +40,7 @@ export function quickTask() {
   date.setAttribute('aria-label','Task date')
   date.onclick=()=>date.showPicker?.()
   const shown=button(row,'','Show the added task',()=>{ const iso=added; form.remove(); openDate(iso) },'today')
-  button(form,X,'Close',()=>form.remove())
+  button(form,X,'Close',leave)
   function choose(iso) {
     day=iso
     task.value=task.value.split(/\s+/).filter(w=>!single(w)).join(' ')
@@ -63,18 +67,18 @@ export function quickTask() {
     shown.hidden=!added
     shown.textContent=added?'Added to '+relDay(added)+' · Show':''
   }
-  form.onkeydown=e=>{ if (e.key==='Escape') form.remove() }
+  form.onkeydown=e=>{ if (e.key==='Escape') leave() }
   form.onsubmit=e=>{
     e.preventDefault()
     const {iso,html}=read()
-    if (!html) return task.value||form.remove()
+    if (!html) return task.value||leave()
     const card=document.getElementById('day-'+iso), item=el(null,'li')
     item.dataset.type='taskItem'
     item.dataset.checked=false
     el(item,'p').innerHTML=html
     rewrite({date:iso},root=>append(root,item))
     Store.flushAll()
-    if (card?.offsetParent) flash(card)
+    if (card?.offsetParent) flash(card,'nearest')
     task.value=''
     added=iso
     show()

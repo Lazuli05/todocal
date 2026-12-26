@@ -19,6 +19,7 @@ const toastEl = document.getElementById("toast");
 const toastMsg = document.getElementById("toast-msg");
 const toastBtn = document.getElementById("toast-btn");
 let toastTimer;
+document.getElementById("toast-x").onclick = () => { toastEl.hidden = true; };
 
 function toast(msg, isError, ms, label, act) {
   clearTimeout(toastTimer);
@@ -28,7 +29,7 @@ function toast(msg, isError, ms, label, act) {
   toastBtn.onclick = () => { toastEl.hidden = true; act(); };
   toastEl.classList.toggle("error", !!isError);
   toastEl.hidden = false;
-  if (ms !== 0) toastTimer = setTimeout(() => { toastEl.hidden = true; }, ms || 6000);
+  if (ms !== 0 && !isError) toastTimer = setTimeout(() => { toastEl.hidden = true; }, ms || 6000);
 }
 
 function escapeHtml(s) {

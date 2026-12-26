@@ -33,7 +33,7 @@ const sizes={desk:{viewport:{width:1440,height:900}},small:{viewport:{width:1024
     await p.reload()
     await p.waitForSelector('nav .page',{state:'attached'})
     const open=async title=>{
-      if (size==='phone'&&!await p.locator('nav').isVisible()) await p.locator('.title').click()
+      while (size==='phone'&&!await p.locator('nav').isVisible()) { await p.locator('.title').click(); await p.waitForTimeout(250) }
       await p.locator(`aside [title="${title}"]`).first().click()
     }
     for (const name of ['Notes','Focus','Vision Board','Everything','Settings']) { await open(name); await shot(name.toLowerCase().replace(' ','-')) }

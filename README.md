@@ -23,9 +23,9 @@
 
 ## Highlights
 
-- **Flexible split-pane pages**: Organize work across custom sidebar pages, each showing up to three views side by side (**Doc**, **Calendar**, or **Whiteboard**) under one header with a single formatting toolbar. Pages rename in place, reorder by dragging and delete with Undo. On a phone, pages slide in from the left and views sit in a dock.
-- **Keyboard first**: `Ctrl+K` searches pages, notes, days and boards, `Ctrl+.` adds a task (`Pay rent @fri`), `Ctrl+\` toggles the sidebar and `Alt+↑/↓` moves between pages.
-- **Rich-text notes & checklists**: Built on **TipTap**, supporting Markdown-style shortcuts (`#`/`##`/`###` foldable headings, `-`/`[]`/`1.` lists, `---` dividers, `**bold**`, `*italic*`, `~~strike~~`), tables, `Ctrl+S` quick strikethrough, and inline resizable images compressed to WebP.
+- **Flexible split-pane pages**: Organize work across custom sidebar pages, each showing up to three views side by side (**Doc**, **Calendar**, or **Whiteboard**) under one header with a single formatting toolbar. Pages rename in place, reorder by dragging and delete with Undo. `+` in the header adds a view, the divider drags or takes arrow keys, and narrow windows fold the sidebar first, then show fewer views at once. On a phone, pages follow your finger in from the left and views sit in a dock.
+- **Keyboard first**: `Ctrl+K` searches pages, notes, days and boards, `Ctrl+.` adds a task (`Pay rent @fri`), `Ctrl+\` toggles the sidebar and `Alt+↑/↓` moves the block or list item under the caret, or switches pages outside text. `Ctrl+Enter` checks a task or folds a heading.
+- **Rich-text notes & checklists**: Built on **TipTap**, supporting Markdown-style shortcuts (`#`/`##`/`###` foldable headings, `-`/`[]`/`1.` lists, `---` dividers, `**bold**`, `*italic*`, `~~strike~~`), tables, `Ctrl+S` quick strikethrough, and inline resizable images with captions, compressed to WebP. Blocks drag by a handle in the margin, pasted Markdown is formatted, copying gives Markdown as plain text, and a page exports to `.md`.
 - **Inline date tokens & live queries**:
   - `@today`, `@fri`, `@mon-fri`, `@2027-01-01` — link any line or task directly onto calendar dates. Weekdays mean the coming one.
   - `@!2027-01-01` — insert a live countdown chip that automatically marks itself `done` when the task is checked off or struck through.
@@ -95,6 +95,7 @@ firebase deploy
 | `src/ui.js` | Small DOM helpers shared by every view |
 | `dev/` | Demo server and the in-browser store used by it and the tests |
 | `src/editor.js` | TipTap rich-text editor, Markdown shortcuts and foldable headings |
+| `src/markdown.js` | Markdown to notes and back, for paste, copy and page export |
 | `src/table.js` | Tables edited in place: handles, resizing, reordering and the cell strip |
 | `src/images.js` | Image paste, drop, upload placeholders and WebP compression |
 | `src/suggest.js` | Inline suggestion list behind `@`, `/` and `<` |
@@ -103,7 +104,7 @@ firebase deploy
 | `public/index.html` | App entry point, Firebase Auth & Firestore bootstrap |
 | `public/css`, `public/js` | Stylesheet, core utilities, Firestore sync layer (`store-firebase.js`), and bundled JS output |
 | `firestore.rules` | Verified-email Firestore security rules for owners and shared-page members |
-| `todocal.spec.js` | End-to-end Playwright test suite |
+| `tests/` | End-to-end Playwright test suite |
 
 ---
 
