@@ -74,15 +74,9 @@ function addDays(date, n) {
   return d;
 }
 
-function getMondayOfWeek(date) {
-  const d = new Date(date);
-  d.setHours(0, 0, 0, 0);
-  d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
-  return d;
-}
-
 function getWeekStart(date) {
-  return Store.getPref("weekStart") === "sun" ? addDays(getMondayOfWeek(addDays(date, 1)), -1) : getMondayOfWeek(date);
+  const first = Store.getPref("weekStart") === "sun" ? 0 : 1;
+  return addDays(date, -((date.getDay() - first + 7) % 7));
 }
 
 function daysBetween(a, b) {

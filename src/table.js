@@ -6,7 +6,7 @@ import { Decoration, DecorationSet } from '@tiptap/pm/view'
 import { closeHistory } from '@tiptap/pm/history'
 import { CellSelection, TableMap, addColumn, addRow, moveTableColumn, moveTableRow, selectedRect } from '@tiptap/pm/tables'
 import { BetweenHorizontalStart, BetweenHorizontalEnd, BetweenVerticalStart, BetweenVerticalEnd, Heading, TextAlignCenter, TableCellsMerge, Trash2, Grid2x2X } from 'lucide'
-import { el, button, drag } from './ui'
+import { el, button, drag, toolbox } from './ui'
 
 const least=42
 let picked
@@ -18,6 +18,10 @@ function widthsOf(node) {
   const widths=Array(TableMap.get(node).width).fill(0)
   for (const c of cellsOf(node)) c.attrs.colwidth?.forEach((w,i)=>widths[c.left+i]||=w)
   return widths
+}
+const spanned=(widths,c)=>{
+  const own=widths.slice(c.left,c.right)
+  return own.some(Boolean)?own:null
 }
 function insert(ed,axis,start,at,count=1) {
   const {tr}=ed.state
@@ -106,7 +110,7 @@ class Grid extends TableView {
     }
   }
   track(axis,i) {
-    const col=axis==='col', name=col?'column':'row'
+    const col=axis==='col', name=col?'column':'row', attr=col?'colwidth':'height'
     const handle=el(this[axis].handles,'i','track '+axis), edge=el(this[axis].edges,'i','edge '+axis)
     handle.title='Select '+name+' · drag to move'
     edge.title='Drag to resize · double-click to '+(col?'fit':'reset')
@@ -130,16 +134,15 @@ class Grid extends TableView {
       let size=0
       const value=c=>{
         if (!col) return c.top===i&&c.bottom===i+1?size:c.attrs.height
-        const next=widths.map((w,k)=>k===i?size:k<i?w||at[k+1]-at[k]:w).slice(c.left,c.right)
-        return next.some(Boolean)?next:null
+        return spanned(widths.map((w,k)=>k===i?size:k<i?w||at[k+1]-at[k]:w),c)
       }
       drag(e,(dx,dy)=>{
         size=Math.round(clamp(at[i+1]-at[i]+(col?dx:dy)/z,col?least:24,col?2000:1200))
-        this.set(col?'colwidth':'height',value,true)
+        this.set(attr,value,true)
       },()=>{
         if (!size) return
-        this.set(col?'colwidth':'height',c=>old.find(o=>o.pos===c.pos)?.attrs[col?'colwidth':'height'],true)
-        this.set(col?'colwidth':'height',value)
+        this.set(attr,c=>old.find(o=>o.pos===c.pos)?.attrs[attr],true)
+        this.set(attr,value)
         if (col) this.follow(i)
       })
     }
@@ -152,7 +155,7 @@ class Grid extends TableView {
       copy.remove()
       const fit=clamp(x[i+1]-x[i]+2,least,600), widths=widthsOf(this.node)
       widths[i]=widths[i]===fit?0:fit
-      this.set('colwidth',c=>{ const next=widths.slice(c.left,c.right); return next.some(Boolean)?next:null })
+      this.set('colwidth',c=>spanned(widths,c))
     }
   }
   set(name,value,live) {
@@ -287,10 +290,7 @@ export const DataTable=Table.extend({
 
 const fills={'No fill':null,'Blue fill':'rgba(99,154,251,.25)','Green fill':'rgba(80,190,120,.25)','Yellow fill':'rgba(230,180,60,.28)','Red fill':'rgba(240,100,100,.25)','Purple fill':'rgba(165,115,245,.25)'}
 export function tableMenu() {
-  const bar=el(null,'div','selectionBar tableBar')
-  bar.setAttribute('role','toolbar')
-  bar.setAttribute('aria-label','Table')
-  bar.onmousedown=e=>e.preventDefault()
+  const bar=toolbox('selectionBar tableBar','Table')
   function draw(ed) {
     const axis=axisOf(ed.state.selection), col=axis==='col', name=col?'column':'row'
     const add=after=>()=>{
@@ -301,8 +301,8 @@ export function tableMenu() {
     if (axis) {
       button(bar,col?BetweenVerticalStart:BetweenHorizontalStart,col?'Insert left':'Insert above',add(false))
       button(bar,col?BetweenVerticalEnd:BetweenHorizontalEnd,col?'Insert right':'Insert below',add(true))
+      button(bar,Trash2,'Delete '+name,()=>remove(ed,axis),'danger')
     }
-    if (axis) button(bar,Trash2,'Delete '+name,()=>remove(ed,axis),'danger')
     button(bar,Heading,'Header',()=>ed.commands.toggleHeaderCell())
     for (const [title,color] of Object.entries(fills)) button(bar,'',title,()=>ed.commands.setCellAttribute('background',color),'swatch').style.color=color?color.replace(/[^,]+\)$/,'1)'):'transparent'
     button(bar,TextAlignCenter,'Align',()=>{

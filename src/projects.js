@@ -118,10 +118,9 @@ export function projects(body,tools,pageId) {
     after.after(node)
     node.dataset.id=c.id
     node.style.setProperty('--tint',c.color||'var(--border)')
-    const title=field(head,'text',c.title,v=>v.trim()&&save(it=>it.title=v.trim()))
+    const title=field(head,'text',c.title,v=>v.trim()&&save(it=>it.title=v.trim()),'Card title')
     title.dataset.key='title '+c.id
     title.maxLength=200
-    title.setAttribute('aria-label','Card title')
     title.onkeydown=e=>{ if (e.key==='Enter') editor.commands.focus('end') }
     button(head,ChevronUp,'Close card',()=>show())
     const text=el(node,'div','body'), bare=html=>html.replace(/(<p><\/p>)+$/,'')

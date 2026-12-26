@@ -4,9 +4,10 @@ import { openDate } from './calendar'
 import { legacy } from './editor'
 import { Selection, TextSelection } from '@tiptap/pm/state'
 import { DOMParser } from '@tiptap/pm/model'
-import { $, json, el, button, field, flash } from './ui'
+import { $, json, el, template, button, field, flash } from './ui'
 import { starts } from './suggest'
 
+const prose='p,h1,h2,h3,h4,h5,h6,pre'
 const week=['sunday','monday','tuesday','wednesday','thursday','friday','saturday']
 const weekday=word=>week.findIndex(d=>word===d||word===d.slice(0,3))
 const near=(date,i,way)=>addDays(date,way*((way*(i-date.getDay())+7)%7))
@@ -97,7 +98,7 @@ export const Reference=Node.create({
     if (a.kind==='@@') references(el(dom,'span','refs query'),a.date,a.until||a.date)
     if (a.kind==='@!') {
       b.update=()=>{
-        const text=isDone(dom.closest('p,h1,h2,h3,h4,h5,h6,pre'))?'done':label(a)
+        const text=isDone(dom.closest(prose))?'done':label(a)
         if (b.textContent!==text) b.textContent=text
       }
       queueMicrotask(b.update)
@@ -120,12 +121,10 @@ function scan(k,raw,p,mode,date) {
   if (cache.get(k)?.raw===raw) return cache.get(k).rows
   const rows=[]
   function read(html,it) {
-    const tpl=el(null,'template')
-    tpl.innerHTML=legacy(html)
-    const root=tpl.content, stamps=[...root.querySelectorAll('[data-date]')], tasks=items(root), count=counter()
+    const root=template(legacy(html)).content, stamps=[...root.querySelectorAll('[data-date]')], tasks=items(root), count=counter()
     for (const n of root.querySelectorAll('[data-kind="@@"]')) n.remove()
     for (const n of root.querySelectorAll('[data-target]')) n.textContent=label(n.dataset)
-    const blocks=root.querySelectorAll('p,h1,h2,h3,h4,h5,h6,li,div,pre')
+    const blocks=root.querySelectorAll(prose+',li,div')
     for (const block of blocks.length?blocks:[root]) {
       if (block.querySelector('p,li,div,h1,h2,h3,pre')) continue
       const chips=[...block.querySelectorAll('[data-date]')], marks=chips.map(n=>[stamps.indexOf(n),n.dataset.date,n.dataset.until||n.dataset.date])
@@ -183,15 +182,12 @@ function patch(ed,root,quiet) {
   ed.view.dispatch(tr)
 }
 export function receive(ed,html) {
-  const t=el(null,'template')
-  t.innerHTML=legacy(html)
-  patch(ed,t.content,true)
+  patch(ed,template(legacy(html)).content,true)
 }
 const editor=l=>l.date||l.p===page.id?$(l.date?'[id="day-'+l.date+'"] .editor':l.mode==='Doc'?'.doc[data-key="'+l.p+'"] .editor':l.mode==='Projects'?'.projects [data-id="'+l.id+'"] .editor':'[id="box-'+l.id+'"] .editor')?.editor:null
 function source(l) {
-  const it=l.id&&Store.getItems(l.p,l.mode).find(i=>i.id===l.id), t=el(null,'template')
-  t.innerHTML=legacy(editor(l)?.getHTML()??(l.date?Store.getDay(l.date):l.id?it?.html??textToHtml(it?.text):Store.getDoc(l.p)))
-  return t
+  const it=l.id&&Store.getItems(l.p,l.mode).find(i=>i.id===l.id)
+  return template(legacy(editor(l)?.getHTML()??(l.date?Store.getDay(l.date):l.id?it?.html??textToHtml(it?.text):Store.getDoc(l.p))))
 }
 export function rewrite(l,fn) {
   const t=source(l), ed=editor(l)
@@ -278,7 +274,7 @@ export function reveal({p,mode,id,date,text,plain:key,nth=0}) {
   const root=find(), shelf=root?.closest('details')
   if (shelf) shelf.open=true
   const seek=()=>{
-    const all=[...root?.querySelectorAll('p,h1,h2,h3,h4,h5,h6,pre,figcaption,button,span')||[]].filter(n=>!n.closest('.refs')&&(key?plain(n)===key:n.textContent.trim()===text)&&!n.parentNode.closest('p,h1,h2,h3,h4,h5,h6,pre'))
+    const all=[...root?.querySelectorAll(prose+',figcaption,button,span')||[]].filter(n=>!n.closest('.refs')&&(key?plain(n)===key:n.textContent.trim()===text)&&!n.parentNode.closest(prose))
     return all[nth]||all[0]
   }
   for (let i=0;i<6;i++) {
@@ -310,9 +306,7 @@ function entry(root,l,day,prefix='') {
   Object.assign(li,{line:l,day})
   if (l.n>=0) {
     li.dataset.checked=l.checked
-    const box=field(el(li,'label'),'checkbox','on',()=>toggle(l))
-    box.checked=l.checked
-    box.ariaLabel=l.text
+    field(el(li,'label'),'checkbox','on',()=>toggle(l),l.text).checked=l.checked
   }
   const body=el(li,'div')
   el(body,'p','',l.text)

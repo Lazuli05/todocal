@@ -40,6 +40,9 @@ export function board(body,tools,pageId) {
     return record(pageId,'Whiteboard',before,present)
   }
   const done=()=>{ save(); return log() }
+  const rest=()=>body.focus({preventScroll:true})
+  const annotate=box=>caption(box,body,()=>{ done(); layout() })
+  const untie=(it,ids)=>{ for (const end of ['from','to']) if (!ids.includes(it[end]?.id)) delete it[end] }
   const later=debounce(log,400)
   body.marks=()=>{
     undoing.disabled=!past.length
@@ -115,7 +118,7 @@ export function board(body,tools,pageId) {
     }
     if (single&&it.type==='image'&&!box.pending) {
       button(context,Crop,'Crop image',()=>crop(box))
-      button(context,Captions,'Edit caption',()=>caption(box,body,()=>{ done(); layout() }))
+      button(context,Captions,'Edit caption',()=>annotate(box))
     }
     if (single&&it.type==='text') {
       for (const n of [-2,2]) button(context,n<0?'A−':'A+',n<0?'Smaller':'Larger',()=>{
@@ -274,7 +277,7 @@ export function board(body,tools,pageId) {
     if (back?.[1]===eye.z) { Object.assign(eye,back[0]); paint() }
     back=null
     box.classList.remove('editing')
-    if (box.contains(document.activeElement)) body.focus({preventScroll:true})
+    if (box.contains(document.activeElement)) rest()
     if (blank(box.item)) {
       remove(box)
       select(selection.filter(b=>b!==box))
@@ -317,7 +320,7 @@ export function board(body,tools,pageId) {
     box.start={crop:undefined,...box.item}
     box.classList.add('cropping')
     menu()
-    body.focus({preventScroll:true})
+    rest()
   }
   function finishCrop(cancel) {
     const box=cropping
@@ -351,7 +354,7 @@ export function board(body,tools,pageId) {
     const [sx=0,sy=0]=snap(e,[thirds(b.x+dx,b.w),thirds(b.y+dy,b.h)]), ids=start.map(s=>s[1].id)
     for (const [box,it] of start) {
       Object.assign(box.item,{x:it.x+dx+sx,y:it.y+dy+sy})
-      for (const end of ['from','to']) if (!ids.includes(it[end]?.id)) delete box.item[end]
+      untie(box.item,ids)
     }
     start.forEach(([b])=>place(b))
   })
@@ -417,7 +420,7 @@ export function board(body,tools,pageId) {
     else if (selection.length!==1||selection[0]!==box) select([box])
     else if (box.item.type==='text') { if (editing!==box) write(box,e) }
     else if (box.item.type==='image'&&!box.pending) {
-      if (target.closest('figcaption')) caption(box,body,()=>{ done(); layout() })
+      if (target.closest('figcaption')) annotate(box)
       else if (twice) crop(box)
     }
   }
@@ -528,7 +531,7 @@ export function board(body,tools,pageId) {
       const step=(arrow<2?-1:1)*(e.shiftKey?10:1), ids=selection.map(b=>b.item.id)
       for (const {item} of selection) {
         item[arrow%2?'y':'x']+=step
-        for (const end of ['from','to']) if (!ids.includes(item[end]?.id)) delete item[end]
+        untie(item,ids)
       }
       selection.forEach(place)
       layout()
@@ -545,15 +548,14 @@ export function board(body,tools,pageId) {
     else if (body.offsetParent&&(at===document.body||body.contains(at))&&!e.defaultPrevented&&!typing(at)) run(e)
   })
   listen('keydown',key)
-  listen('copy',copy)
-  listen('cut',copy)
+  for (const type of ['copy','cut']) listen(type,copy)
   listen('paste',e=>bring(e,pointer?point(...pointer):undefined))
   listen('keyup',e=>{ if (e.key===' ') body.classList.toggle('space',space=false) })
   body.onblur=()=>body.classList.toggle('space',space=false)
   body.ondragover=e=>{ if (['Files','text/html'].some(t=>e.dataTransfer.types.includes(t))) e.preventDefault() }
   body.ondrop=e=>{ if (!e.defaultPrevented) bring(e,point(...local(e))) }
 
-  const tool=(icon,title,run)=>button(bar,icon,title,()=>{ body.focus({preventScroll:true}); run() })
+  const tool=(icon,title,run)=>button(bar,icon,title,()=>{ rest(); run() })
   tool(Type,'Text box',()=>text())
   tool(ImagePlus,'Add image',()=>pickFiles('image/*',images,true))
   const arrow=tool(MoveUpRight,'Arrow',()=>selection.length===1&&selection[0].item.type!=='arrow'?spring(selection[0]):arm(!drawing))

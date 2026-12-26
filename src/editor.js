@@ -9,7 +9,7 @@ import { DOMParser as Reader, Fragment, Slice } from '@tiptap/pm/model'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
 import { Bold, Italic, Underline, Strikethrough, List, ListOrdered, ListChecks, AlignCenter, AlignLeft, AlignRight, ImagePlus, Table2, AtSign, RemoveFormatting, Minus, Plus, ChevronRight, Heading1, Heading2, Heading3, Palette, Undo2, Redo2, Ellipsis } from 'lucide'
 import { Highlighter, TextQuote, Code, Link, Captions, Trash2, GripVertical, ArrowUp, ArrowDown } from 'lucide'
-import { $, el, button, field, drag, mobile } from './ui'
+import { $, el, template, button, field, drag, toolbox, mobile } from './ui'
 import { choose, Reference, dates, links, web } from './dates'
 import { addImages, pickImage, Picture, Uploads } from './images'
 import { DataTable, sheet, tableMenu, inside, addTable as table } from './table'
@@ -142,9 +142,7 @@ const Controls=Extension.create({
       clipboardTextSerializer:(slice,view)=>sheet(slice,view)||copied(slice),
       clipboardTextParser(text,$at,plain) {
         if (plain||!marked(text,$at.parent.content.size)) return
-        const t=el(null,'template')
-        t.innerHTML=toHtml(text)
-        return Slice.maxOpen(Reader.fromSchema(schema).parse(t.content,{preserveWhitespace:true}).content,true)
+        return Slice.maxOpen(Reader.fromSchema(schema).parse(template(toHtml(text)).content,{preserveWhitespace:true}).content,true)
       },
       transformPastedHTML:tidy,
       handlePaste(view,e) {
@@ -239,8 +237,7 @@ const Controls=Extension.create({
 export function legacy(html) {
   if (!html) return ''
   if (!html.includes('checklist')&&!html.includes('<div')) return html
-  const t=el(null,'template')
-  t.innerHTML=html
+  const t=template(html)
   for (const list of t.content.querySelectorAll('ul.checklist')) {
     list.dataset.type='taskList'
     for (const li of list.children) {
@@ -294,10 +291,7 @@ const bars={
   colors:Object.entries(colors).map(([name,color])=>[color||'var(--fg)',name+' text',ed=>{ chain(paint(color))(ed); draw('text') }]),
   picture:[...aligns(align=>adjust(()=>({align}))),[Minus,'Smaller',resize(-10)],[Plus,'Larger',resize(10)],[Captions,'Caption',caption],[Trash2,'Delete image',chain(c=>c.deleteSelection())]]
 }
-const bar=el(null,'div','selectionBar')
-bar.setAttribute('role','toolbar')
-bar.setAttribute('aria-label','Format selection')
-bar.onmousedown=e=>e.target.matches('input')||e.preventDefault()
+const bar=toolbox('selectionBar','Format selection')
 let last, pane, shown, pressed
 const asking=()=>bar.contains(document.activeElement)
 function draw(kind) {
@@ -311,7 +305,7 @@ function draw(kind) {
 }
 function ask(label,value,done) {
   bar.replaceChildren()
-  const input=field(bar,'text',value,()=>{}), ed=last.editor
+  const input=field(bar,'text',value,undefined,label), ed=last.editor
   const close=keep=>{
     input.onblur=null
     shown=null
@@ -320,7 +314,7 @@ function ask(label,value,done) {
     if (keep) done(input.value.trim())
     place()
   }
-  input.placeholder=input.ariaLabel=label
+  input.placeholder=label
   input.onblur=()=>close()
   input.onkeydown=e=>{
     if (e.isComposing||!['Enter','Escape'].includes(e.key)) return
@@ -373,9 +367,7 @@ const base=[StarterKit.configure({heading:{levels:[1,2,3,4,5,6]},link:false}),Ta
 let schema
 const written=new WeakMap()
 export function markdown(html) {
-  const t=el(null,'template')
-  t.innerHTML=legacy(html)
-  return write(Reader.fromSchema(schema??=getSchema([...base,Controls])).parse(t.content)).trim()+'\n'
+  return write(Reader.fromSchema(schema??=getSchema([...base,Controls])).parse(template(legacy(html)).content)).trim()+'\n'
 }
 export function edit(parent,html,save,hint) {
   const host=el(parent,'div','editor')

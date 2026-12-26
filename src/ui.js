@@ -8,6 +8,11 @@ export function el(parent, tag, cls='', text='') {
   parent?.append(e)
   return e
 }
+export function template(html) {
+  const t=el(null,'template')
+  t.innerHTML=html
+  return t
+}
 export function title(node,name) {
   const word=name.search(/ .{0,11}$/), cut=name.length<19?0:word<0?name.length-9:word
   node.replaceChildren(el(null,'i','',name.slice(0,cut)),name.slice(cut))
@@ -49,33 +54,63 @@ export function flip(root,change,from) {
 }
 export let lifted
 document.addEventListener('touchmove',e=>{ if (lifted&&e.cancelable) e.preventDefault() },{passive:false})
+export function hold(e,wait,begin,finish) {
+  const touch=e.pointerType==='touch', at={x:e.clientX,y:e.clientY,end}, stop=new AbortController()
+  const listen=(type,fn)=>addEventListener(type,fn,{signal:stop.signal,capture:true})
+  const mute=ev=>{ ev.stopPropagation(); ev.preventDefault() }
+  const timer=touch&&setTimeout(start,wait)
+  let on
+  function start() {
+    on=lifted=true
+    getSelection().removeAllRanges()
+    if (touch) navigator.vibrate?.(10)
+    begin()
+  }
+  function end(done) {
+    clearTimeout(timer)
+    stop.abort()
+    if (!on) return
+    on=lifted=null
+    addEventListener('click',mute,true)
+    setTimeout(()=>removeEventListener('click',mute,true))
+    finish(done)
+  }
+  listen('pointermove',ev=>{
+    if (ev.pointerId!==e.pointerId) return
+    Object.assign(at,{x:ev.clientX,y:ev.clientY})
+    if (!on&&Math.hypot(at.x-e.clientX,at.y-e.clientY)>(touch?9:5)) touch?end():start()
+  })
+  listen('pointerup',ev=>{ if (ev.pointerId===e.pointerId) end(true) })
+  listen('pointercancel',ev=>{ if (ev.pointerId===e.pointerId) end() })
+  listen('keydown',ev=>{ if (on&&ev.key==='Escape') { mute(ev); end() } })
+  for (const type of ['contextmenu','selectstart']) listen(type,ev=>{ if (touch||on) ev.preventDefault() })
+  return at
+}
 export function lift(e,handle,root,item,zone,axis) {
   if (e.button||!e.isPrimary||lifted||e.target.closest('input,.editor,.rename,.rowActions')) return
-  const {id}=handle.closest('[data-id]').dataset, touch=e.pointerType==='touch'
-  const stop=new AbortController(), listen=(type,fn,capture)=>addEventListener(type,fn,{signal:stop.signal,capture})
+  const {id}=handle.closest('[data-id]').dataset, at=hold(e,260,start,end)
   const find=()=>root()?.querySelector(item+'[data-id="'+id+'"]')
-  let {clientX:x,clientY:y}=e, ghost, box, own, over, place
+  let ghost, box, own, over, place
   function start() {
-    if (!handle.isConnected) return end()
-    lifted=true
+    if (!handle.isConnected) return at.end()
     box=handle.getBoundingClientRect()
     own=find().getBoundingClientRect()
     ghost=handle.cloneNode(true)
     ghost.classList.add('ghost')
     Object.assign(ghost.style,{left:box.left+'px',top:box.top+'px',width:box.width+'px',height:box.height+'px'})
     ;(root().closest('aside')||document.body).append(ghost)
-    getSelection().removeAllRanges()
-    if (touch) navigator.vibrate?.(10)
     step()
   }
   function step() {
     if (!ghost) return
     const node=find(), body=root()
-    if (!node) return end()
+    if (!node) return at.end()
     node.classList.add('lifted')
     body.classList.add('dragging')
     const r=body.getBoundingClientRect(), edge=Math.min(56,r.height/5)
-    if (axis) [x,y]=axis==='x'?[clamp(x,r.left+1,r.right-1),e.clientY]:[e.clientX,clamp(y,r.top+1,r.bottom-1)]
+    if (axis==='x') Object.assign(at,{x:clamp(at.x,r.left+1,r.right-1),y:e.clientY})
+    if (axis==='y') Object.assign(at,{x:e.clientX,y:clamp(at.y,r.top+1,r.bottom-1)})
+    const {x,y}=at
     ghost.style.transform='translate('+(x-e.clientX)+'px,'+(y-e.clientY)+'px) scale(1.02)'
     body.scrollTop+=Math.round((Math.min(0,y-r.top-edge)+Math.max(0,y-r.bottom+edge))/4)
     const under=document.elementFromPoint(x,y), hit=body.contains(under)?under:null, target=hit?.closest(item), area=zone?hit?.closest(zone):hit&&body
@@ -98,32 +133,16 @@ export function lift(e,handle,root,item,zone,axis) {
     requestAnimationFrame(step)
   }
   function end(done) {
-    clearTimeout(timer)
-    stop.abort()
     if (done) step()
     if (!ghost) return
     const {left,top}=ghost.getBoundingClientRect(), body=root(), node=find()
     ghost.remove()
-    ghost=lifted=null
-    addEventListener('click',mute,true)
-    setTimeout(()=>removeEventListener('click',mute,true))
+    ghost=null
     body?.classList.remove('dragging')
     const from={[id]:{left:left+own.left-box.left,top:top+own.top-box.top}}
-    if (done&&node&&place) body.drop(node,from,over,Math.hypot(x-e.clientX,y-e.clientY)>9)
+    if (done&&node&&place) body.drop(node,from,over,Math.hypot(at.x-e.clientX,at.y-e.clientY)>9)
     else body?.draw(from)
   }
-  const mute=ev=>{ ev.stopPropagation(); ev.preventDefault() }
-  const timer=touch&&setTimeout(start,260)
-  listen('pointermove',ev=>{
-    if (ev.pointerId!==e.pointerId) return
-    x=ev.clientX
-    y=ev.clientY
-    if (!ghost&&Math.hypot(x-e.clientX,y-e.clientY)>(touch?9:5)) touch?end():start()
-  })
-  listen('pointerup',ev=>{ if (ev.pointerId===e.pointerId) end(true) })
-  listen('pointercancel',ev=>{ if (ev.pointerId===e.pointerId) end() })
-  listen('keydown',ev=>{ if (ghost&&ev.key==='Escape') { mute(ev); end() } },true)
-  listen('contextmenu',ev=>{ if (touch) ev.preventDefault() })
 }
 export function sortable(list,axis,done,hold=()=>{}) {
   const nodes=()=>[...list.querySelectorAll('.sort')]
@@ -145,17 +164,23 @@ export function sortable(list,axis,done,hold=()=>{}) {
     flip(list,()=>to!==was?done(was,to):moved||hold(node),from)
   }
 }
+export function toolbox(cls,label) {
+  const bar=el(null,'div',cls)
+  Object.assign(bar,{role:'toolbar',ariaLabel:label,onmousedown:e=>e.target.matches('input')||e.preventDefault()})
+  return bar
+}
 export function pickFiles(accept,run,multiple=false) {
   const input=el(null,'input')
   Object.assign(input,{type:'file',accept,multiple,onchange:()=>run([...input.files])})
   input.click()
 }
-export function field(parent,type,value,change) {
+export function field(parent,type,value='',change=()=>{},label) {
   const input = el(parent,'input')
   input.spellcheck=false
   input.type = type
   input.value = value
   input.oninput = () => change(input.value)
+  if (label) input.ariaLabel=label
   return input
 }
 export const json = (value,fallback) => {

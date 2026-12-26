@@ -97,11 +97,10 @@ export function tracker(body,tools,pageId) {
     total()
   }
   function type(cell,start='') {
-    const row=cell.closest('.habit'), iso=cell.dataset.day, input=field(null,'text',start||read(row.habit,iso)||'',()=>{})
+    const row=cell.closest('.habit'), iso=cell.dataset.day, input=field(null,'text',start||read(row.habit,iso)||'',undefined,cell.ariaLabel)
     input.inputMode='decimal'
     input.className='cell'
     input.dataset.key=cell.dataset.key
-    input.setAttribute('aria-label',cell.getAttribute('aria-label'))
     const close=(value,focus)=>{
       input.onblur=null
       input.replaceWith(cell)

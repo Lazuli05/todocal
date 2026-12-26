@@ -58,9 +58,9 @@ export function settings(body) {
   }
   const onoff=(label,name,hint)=>pick(label,name,{true:'On',false:'Off'},hint)
   function slide(label,name,min,max,late) {
-    const box=row(label), input=field(box,'range',pref(name),()=>{})
+    const box=row(label), input=field(box,'range',undefined,undefined,label)
     const value=button(box,pref(name)+'%','Reset '+label.toLowerCase(),()=>{ input.value=defaults[name]; input.oninput(); input.onchange() },'value')
-    Object.assign(input,{min,max,step:5,value:pref(name),ariaLabel:label})
+    Object.assign(input,{min,max,step:5,value:pref(name)})
     input.oninput=()=>{ value.textContent=input.value+'%'; late||set(name,Number(input.value)) }
     input.onchange=()=>set(name,Number(input.value))
   }
@@ -72,8 +72,8 @@ export function settings(body) {
   for (const b of theming.children) if (b.value!=='system') { b.dataset.look=b.value; b.classList.add('look',base(b.value)) }
   const accent=row('Accent')
   const colors=swatches(accent,pref('accent'),color=>{ set('accent',color); custom.value=color },palette)
-  const custom=field(accent,'color',pref('accent'),v=>{ set('accent',v); colors.mark(v) })
-  custom.title=custom.ariaLabel='Custom accent'
+  const custom=field(accent,'color',pref('accent'),v=>{ set('accent',v); colors.mark(v) },'Custom accent')
+  custom.title='Custom accent'
   slide('UI scale','scale',80,150,true)
   onoff('Reduce motion','still')
   section('Calendar')

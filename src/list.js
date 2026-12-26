@@ -63,8 +63,9 @@ export function view(body,pageId,name,build) {
     }
   }
 }
+const entry=(parent,value,label,change)=>Object.assign(field(parent,'text',value,change,label),{maxLength:200,enterKeyHint:'done'})
 export function rename(node,value,save,remove,done=()=>{}) {
-  const form=el(null,'span','rename'), input=field(form,'text',value,v=>v.trim()&&save(v.trim()))
+  const form=el(null,'span','rename'), input=entry(form,value,'Name',v=>v.trim()&&save(v.trim()))
   const finish=key=>{
     if (node.hidden!==true) return
     node.hidden=false
@@ -72,9 +73,6 @@ export function rename(node,value,save,remove,done=()=>{}) {
     if (key) node.focus({preventScroll:true})
     done(key)
   }
-  input.maxLength=200
-  input.enterKeyHint='done'
-  input.setAttribute('aria-label','Name')
   Object.assign(form.dataset,node.dataset)
   form.onmousedown=e=>{ if (e.target!==input) e.preventDefault() }
   input.onkeydown=e=>{
@@ -93,13 +91,10 @@ export function rename(node,value,save,remove,done=()=>{}) {
   return form
 }
 export function adder(parent,key,text,add) {
-  const input=field(parent,'text','',()=>{})
+  const input=entry(parent,'',text)
   input.className='adder'
   input.dataset.key=key
   input.placeholder=text
-  input.maxLength=200
-  input.enterKeyHint='done'
-  input.setAttribute('aria-label',text)
   input.onkeydown=e=>{
     const value=input.value.trim()
     if (e.key==='Escape') input.value=''

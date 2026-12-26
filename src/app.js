@@ -35,6 +35,7 @@ export let pages, page, configuring
 let solo, order, adding, recent=[]
 export const save=()=>Store.setPages(pages)
 export const write=()=>$('.doc .editor')?.editor.commands.focus('end')
+export const filled=id=>Object.keys(views).filter(m=>m==='Doc'?Store.getDoc(id):Store.getItems(id,m).length)
 const least=()=>23*parseFloat(getComputedStyle(document.documentElement).fontSize)
 const room=width=>Math.max(1,Math.floor((innerWidth/least()*23-width)/23))
 export const compact=()=>side.classList.toggle('compact',mobile.matches||pref('collapsed')==='true'||!!page&&!configuring&&!solo&&Math.min(3,page.modes.length)>room(14))
@@ -61,11 +62,10 @@ export function openPage(p,mode) {
   if (!p) return toast('That page was deleted.')
   document.activeElement.blur()
   if (mobile.matches) compact()
-  theme()
   const same=p.id===page.id&&!configuring
   if (!same) {
     order=arrange(p)
-    adding=!Store.getDoc(p.id)&&!Object.keys(views).some(m=>Store.getItems(p.id,m).length)
+    adding=!filled(p.id).length
     recent=[]
   }
   page=p
@@ -125,7 +125,7 @@ function header() {
   }
   dock.replaceChildren()
   if (mobile.matches) {
-    for (const m of new Set([...page.modes,...shown(),'Calendar'])) {
+    for (const m of tabs()) {
       const b=button(dock,views[m].icon,m,()=>openPage(page,m))
       b.setAttribute('aria-pressed',!configuring&&shown().includes(m))
       b.append(m)
@@ -144,6 +144,7 @@ const shown=()=>{
   const top=[...new Set([...recent,...page.modes])].filter(m=>page.modes.includes(m)).slice(0,Math.min(3,room(side.matches('.compact')?3.5:14)))
   return page.modes.filter(m=>top.includes(m))
 }
+const tabs=()=>[...new Set([...page.modes,...shown(),...mobile.matches?['Calendar']:[]])]
 sortable(toggles,'x',(from,to)=>{
   page.modes.splice(to,0,...page.modes.splice(from,1))
   order=arrange(page)
@@ -166,7 +167,7 @@ function mount(m) {
   return pane
 }
 function layout() {
-  const now=shown(), all=[...new Set([...page.modes,...now,...mobile.matches?['Calendar']:[]])]
+  const now=shown(), all=tabs()
   const cols=[], bars=[], three=now.length>2, held=[...panes.querySelectorAll('[role=separator]')].indexOf(document.activeElement)
   const min=()=>least()/panes.clientWidth*100, tight=100-min()*now.length<2
   const size=(a=page.split||(three?34:50),b=page.split2)=>{
@@ -269,10 +270,7 @@ document.addEventListener('click',e=>{
 addEventListener('resize',debounce(()=>{ if (page&&!configuring&&!mobile.matches) arrive() },120))
 let touch
 const selecting=()=>!getSelection().isCollapsed&&document.activeElement.matches('.ProseMirror')
-const beside=dx=>{
-  const tabs=[...new Set([...page.modes,...shown(),'Calendar'])]
-  return !configuring&&tabs[tabs.indexOf(shown()[0])-Math.sign(dx)]
-}
+const beside=dx=>!configuring&&tabs()[tabs().indexOf(shown()[0])-Math.sign(dx)]
 const slide=x=>Object.assign(side.style,x==null?{transform:'',transition:'',visibility:'',boxShadow:''}
   :{transform:'translateX('+x+'px)',transition:'none',visibility:'visible',boxShadow:'0 0 0 100vmax rgb(0 0 0/'+.45*(1+x/side.offsetWidth)+')'})
 document.addEventListener('touchstart',e=>{
@@ -352,10 +350,7 @@ Store.init().then(()=>{
     Local.set('doomed',JSON.stringify(json(Local.get('doomed'),[]).filter(id=>!gone.includes(id))))
     const back=Store.lost().filter(id=>lost.includes(id)&&(!gone.includes(id)||Store.deletePage(id))).slice(0,200-pages.length)
     if (!back.length) return
-    for (const id of back) {
-      const modes=Object.keys(views).filter(m=>m==='Doc'?Store.getDoc(id):Store.getItems(id,m).length)
-      pages.push({id,name:unique('Recovered page'),modes})
-    }
+    for (const id of back) pages.push({id,name:unique('Recovered page'),modes:filled(id)})
     save()
     sidebar()
     toast('Put back '+(back.length>1?back.length+' pages that were':'a page that was')+' missing from your list')

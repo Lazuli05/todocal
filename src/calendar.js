@@ -1,11 +1,11 @@
 import { X, ChevronLeft, ChevronRight } from 'lucide'
-import { $, el, button, field, flash } from './ui'
+import { $, el, button, field, flash, hold, lifted } from './ui'
 import { page, openPage } from './app'
 import { edit, dispose } from './editor'
 import { references, overdue, pattern, token, receive, rewrite, append, taskOn, movable, reschedule } from './dates'
 import { pref } from './settings'
 
-let anchor=today(), view=null, level, weekends=false, held
+let anchor=today(), view=null, level, weekends=false
 const weekend=date=>date.getDay()%6===0
 export function openDate(date) {
   anchor=parseKey(date)
@@ -30,14 +30,12 @@ export function quickTask() {
     } else at.focus({preventScroll:true})
   }
   let day=keyFor(today()), added
-  const task=field(form,'text','',()=>{ added=null; show() })
+  const task=field(form,'text','',()=>{ added=null; show() },'New task')
   task.placeholder='What needs doing?  @fri sets the day'
   task.enterKeyHint='done'
-  task.setAttribute('aria-label','New task')
   const row=el(form,'div','when')
   const days=['Today','Tomorrow'].map((label,i)=>button(row,label,label,()=>choose(keyFor(addDays(today(),i)))))
-  const label=el(row,'label','month'), text=el(label,'span'), date=field(label,'date',day,v=>v&&choose(v))
-  date.setAttribute('aria-label','Task date')
+  const label=el(row,'label','month'), text=el(label,'span'), date=field(label,'date',day,v=>v&&choose(v),'Task date')
   date.onclick=()=>date.showPicker?.()
   const shown=button(row,'','Show the added task',()=>{ const iso=added; form.remove(); openDate(iso) },'today')
   button(form,X,'Close',leave)
@@ -89,25 +87,16 @@ export function quickTask() {
 }
 function grab(e,body) {
   const li=e.target.closest('.entries li,.previewLines span'), row=li?.closest('article,.day'), touch=e.pointerType==='touch'
-  if (!li||e.button||!e.isPrimary||held) return
+  if (!li||e.button||!e.isPrimary||lifted) return
   const text=!li.line&&li.closest('.ProseMirror'), grip=e.target===li||e.target.closest('label')
   if (text&&(e.target.closest('.refs')||!li.dataset.checked||!grip&&(!touch||text.contains(document.activeElement)))) return
   const day=li.day||row.dataset.iso, l=li.line||taskOn(day,[...text.querySelectorAll('li[data-checked]')].filter(n=>!n.closest('.refs')).indexOf(li))
   if (!l||!movable(l,day)) return
   if (text&&!touch) e.preventDefault()
-  const stop=new AbortController(), days=body.querySelector('.days')
-  const listen=(type,fn,capture)=>addEventListener(type,fn,{signal:stop.signal,capture})
-  const mute=ev=>{ ev.stopPropagation(); ev.preventDefault() }
-  let {clientX:x,clientY:y}=e, ghost, aim
-  function lift() {
-    held=true
-    ghost=el(document.body,'div','ghost carried',l.text)
-    getSelection().removeAllRanges()
-    if (touch) navigator.vibrate?.(10)
-    step()
-  }
+  const days=body.querySelector('.days'), at=hold(e,350,()=>{ ghost=el(document.body,'div','ghost carried',l.text); step() },end)
+  let ghost, aim
   function target() {
-    const over=document.elementFromPoint(x,y)?.closest('.calendar :is(article,.day)')
+    const over=document.elementFromPoint(at.x,at.y)?.closest('.calendar :is(article,.day)')
     if (over===aim) return
     aim?.classList.remove('aim')
     over?.classList.add('aim')
@@ -115,8 +104,8 @@ function grab(e,body) {
   }
   function step() {
     if (!ghost) return
-    if (!body.isConnected) return end()
-    const r=days.getBoundingClientRect(), push=(at,was,from,to)=>Math.round((at<was-9?Math.min(0,at-from-40):at>was+9?Math.max(0,at-to+40):0)/4)
+    if (!body.isConnected) return at.end()
+    const {x,y}=at, r=days.getBoundingClientRect(), push=(now,was,from,to)=>Math.round((now<was-9?Math.min(0,now-from-40):now>was+9?Math.max(0,now-to+40):0)/4)
     if (x>r.left&&x<r.right) days.scrollTop+=push(y,e.clientY,r.top,r.bottom)
     if (y>r.top&&y<r.bottom) days.scrollLeft+=push(x,e.clientX,r.left,r.right)
     target()
@@ -124,33 +113,16 @@ function grab(e,body) {
     requestAnimationFrame(step)
   }
   function end(done) {
-    clearTimeout(timer)
-    stop.abort()
-    if (!ghost) return
     target()
     ghost.remove()
-    ghost=held=null
+    ghost=null
     aim?.classList.remove('aim')
-    addEventListener('click',mute,true)
-    setTimeout(()=>removeEventListener('click',mute,true))
     if (done&&aim) reschedule([[l,day]],aim.dataset.iso)
   }
-  const timer=touch&&setTimeout(lift,350)
-  listen('pointermove',ev=>{
-    if (ev.pointerId!==e.pointerId) return
-    x=ev.clientX
-    y=ev.clientY
-    if (!ghost&&Math.hypot(x-e.clientX,y-e.clientY)>(touch?9:5)) touch?end():lift()
-  })
-  listen('pointerup',ev=>{ if (ev.pointerId===e.pointerId) end(true) })
-  listen('pointercancel',ev=>{ if (ev.pointerId===e.pointerId) end() })
-  listen('keydown',ev=>{ if (ghost&&ev.key==='Escape') { mute(ev); end() } },true)
-  for (const type of ['contextmenu','selectstart']) listen(type,ev=>{ if (touch||ghost) ev.preventDefault() },true)
 }
 export function calendar(body) {
   level??=Number(pref('zoom')==='last'?pref('calendarZoom'):pref('zoom'))||0
   dispose(body)
-  body.observer?.disconnect()
   body.replaceChildren()
   const tools=body.parentNode.querySelector('.tools'), focused=tools.contains(document.activeElement), sunday=pref('weekStart')==='sun'
   const hide=!weekends&&pref('weekend')==='false', width=hide?5:7
@@ -170,9 +142,8 @@ export function calendar(body) {
   button(controls,ChevronLeft,'Previous '+unit,()=>shift(-1))
   const monthLabel=el(controls,'label','month')
   const label=el(monthLabel,'span')
-  const picker = field(monthLabel,'date',keyFor(anchor),()=>{})
+  const picker = field(monthLabel,'date',keyFor(anchor),undefined,'Choose date')
   picker.onchange=()=>{ if(picker.value) go(parseKey(picker.value)) }
-  picker.setAttribute('aria-label','Choose date')
   picker.onclick=()=>picker.showPicker?.()
   button(controls,ChevronRight,'Next '+unit,()=>shift(1))
   button(controls,'Today','Go to today',()=>go(today()),'today')
@@ -221,25 +192,19 @@ export function calendar(body) {
     panel.append(row)
     fillDay(row)
   }
+  function dayCell(date) {
+    const iso=keyFor(date), cell=button(null,'',fmtDay(iso),()=>panel.offsetParent?iso===chosen?open(date):pick(date):openDate(iso),'day')
+    Object.assign(cell.dataset,{month:date.getMonth(),iso})
+    cell.classList.toggle('outside',month>=0&&date.getMonth()!==month)
+    cell.classList.toggle('now',iso===keyFor(today()))
+    cell.classList.toggle('chosen',iso===chosen)
+    el(cell,'strong','',date.getDate())
+    references(el(cell,'span','refs previewLines'),iso,iso)
+    return cell
+  }
   function makeWeek(monday) {
-    const nodes=[], box=el(null,'div','span')
-    for (let i=0;i<7;i++) {
-      const date=addDays(monday,i), iso=keyFor(date)
-      if (hide&&weekend(date)) continue
-      if (monthly) {
-        const cell=button(null,'',fmtDay(iso),()=>panel.offsetParent?iso===chosen?open(date):pick(date):openDate(iso),'day')
-        cell.dataset.month=date.getMonth()
-        cell.dataset.iso=iso
-        cell.classList.toggle('outside',month>=0&&date.getMonth()!==month)
-        cell.classList.toggle('now',iso===keyFor(today()))
-        cell.classList.toggle('chosen',iso===chosen)
-        el(cell,'strong','',date.getDate())
-        references(el(cell,'span','refs previewLines'),iso,iso)
-        nodes.push(cell)
-        continue
-      }
-      nodes.push(dayRow(date))
-    }
+    const dates=[...Array(7).keys()].map(i=>addDays(monday,i)).filter(date=>!hide||!weekend(date))
+    const box=el(null,'div','span'), nodes=dates.map(monthly?dayCell:dayRow)
     box.append(...nodes)
     return {monday,nodes,box}
   }
@@ -252,23 +217,11 @@ export function calendar(body) {
   const end=n=>edge(n,horizontal?'right':'bottom')
   const cells=()=>days.querySelectorAll('.day'), steps=()=>monthly?weeks.map(w=>w.nodes[0]):weeks.flatMap(w=>w.nodes)
   const total=()=>weeks.length?end(weeks.at(-1).nodes.at(-1)):0
-  const dateOf=node=>parseKey(node.dataset.iso)
-  function measure() {
-    horizontal=getComputedStyle(days).gridAutoFlow.startsWith('column')
-  }
-  function firstVisible() {
-    const p=pos()
-    return steps().find(n=>end(n)>p+1)
-  }
-  function lastDay() {
-    const p=pos()+size()-1
-    const node=steps().findLast(n=>start(n)<p)
-    return node?dateOf(node):anchor
-  }
-  function topDay() {
-    const node=firstVisible()
-    return node?dateOf(node):anchor
-  }
+  const dateOf=node=>node?parseKey(node.dataset.iso):anchor
+  const measure=()=>horizontal=getComputedStyle(days).gridAutoFlow.startsWith('column')
+  const firstVisible=()=>steps().find(n=>end(n)>pos()+1)
+  const topDay=()=>dateOf(firstVisible())
+  const lastDay=()=>dateOf(steps().findLast(n=>start(n)<pos()+size()-1))
   function steady(fn) {
     const node=firstVisible(), offset=node?start(node)-pos():0
     fn()
@@ -314,7 +267,7 @@ export function calendar(body) {
         say(long(thursday))
       }
       if (gliding) return
-      view=dateOf(firstVisible())
+      view=top
       shown=new Date(thursday.getFullYear(),month,1)
       if (!panel.offsetParent&&(anchor<view||anchor>addDays(lastDay(),6))) anchor=shown
     } else {
@@ -374,10 +327,10 @@ export function calendar(body) {
     jump(anchor=n<0&&+dateOf(first)===+top?addDays(monday,-7):n<0?monday:addDays(monday,7),true)
   }
   function openMonth(first) {
-    const rows=getComputedStyle(days).getPropertyValue('--weeks')
+    const rows=days.style.getPropertyValue('--weeks')
     fit(first)
     const chosenDay=anchor
-    if (getComputedStyle(days).getPropertyValue('--weeks')!==rows) jump(view)
+    if (days.style.getPropertyValue('--weeks')!==rows) jump(view)
     anchor=chosenDay
     shown=first
     jump(first,true)
@@ -429,8 +382,8 @@ export function calendar(body) {
     swipe=monthly&&e.touches.length===1&&!e.target.closest('.ProseMirror:focus')&&{x:t.clientX,y:t.clientY}
   }
   body.ontouchmove=e=>{
-    if ((held||pinch)&&e.cancelable) e.preventDefault()
-    if (held||!pinch||e.touches.length<2) return
+    if (pinch&&e.cancelable) e.preventDefault()
+    if (lifted||!pinch||e.touches.length<2) return
     const by=spread(e.touches)/pinch
     if (by<1.4&&by>.7) return
     pinch=0
@@ -438,7 +391,7 @@ export function calendar(body) {
   }
   body.ontouchend=e=>{
     const [t]=e.changedTouches
-    if (swipe&&!held&&panel.offsetParent&&Math.abs(t.clientX-swipe.x)>60&&Math.abs(t.clientX-swipe.x)>2*Math.abs(t.clientY-swipe.y)) open(parseKey(chosen))
+    if (swipe&&!lifted&&panel.offsetParent&&Math.abs(t.clientX-swipe.x)>60&&Math.abs(t.clientX-swipe.x)>2*Math.abs(t.clientY-swipe.y)) open(parseKey(chosen))
     swipe=null
   }
   body.onwheel=e=>{
@@ -470,10 +423,7 @@ export function calendar(body) {
     if (panel&&!panel.firstChild===!!panel.offsetParent) pick()
     return true
   }
-  body.observer=new ResizeObserver(()=>{
-    if (!days.isConnected) return body.observer.disconnect()
-    reshape()
-  })
+  const sized=new ResizeObserver(()=>days.isConnected?reshape():sized.disconnect())
   const first=monthly?new Date(anchor.getFullYear(),anchor.getMonth(),1):anchor
   if (monthly) fit(first)
   view??=monthly?getWeekStart(first):level?getWeekStart(anchor):anchor
@@ -482,5 +432,5 @@ export function calendar(body) {
   jump(view)
   if (!size()) say(monthly?long(first):caption())
   if (panel) pick()
-  body.observer.observe(days)
+  sized.observe(days)
 }

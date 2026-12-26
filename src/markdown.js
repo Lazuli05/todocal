@@ -1,6 +1,6 @@
 import { TableMap } from '@tiptap/pm/tables'
 import { pages } from './app'
-import { el } from './ui'
+import { el, template } from './ui'
 
 const signs=[['bold','**'],['italic','*'],['strike','~~'],['highlight','=='],['code','`']]
 function leaf(n) {
@@ -116,8 +116,7 @@ export function toHtml(text) {
 }
 export function tidy(html) {
   if (/data-(pm-slice|board)=/.test(html)) return html
-  const t=el(null,'template'), all=query=>t.content.querySelectorAll(query)
-  t.innerHTML=html
+  const t=template(html), all=query=>t.content.querySelectorAll(query)
   for (const n of all('[style*="mso-list:Ignore"]')) n.closest('p')?.setAttribute('data-sign',n.textContent.trim()), n.remove()
   for (const p of all('p[data-sign]')) {
     const tag=/^\(?\w+[.)]/.test(p.dataset.sign)?'ol':'ul', li=el(null,'li')

@@ -1,7 +1,7 @@
 import { Plus, Search, Users, Ellipsis, Pencil, Link, CopyPlus, Trash2, CalendarDays, Download } from 'lucide'
-import { $, el, button, field, sortable, download, title, mobile } from './ui'
+import { $, el, template, button, field, sortable, download, title, mobile } from './ui'
 import { rename as retitle } from './list'
-import { views, pages, page, configuring, save, compact, openPage, toggle, arrange, write, heading } from './app'
+import { views, pages, page, configuring, save, compact, openPage, toggle, arrange, filled, write, heading } from './app'
 import { markdown } from './editor'
 import { plain, reveal, counter } from './dates'
 
@@ -9,10 +9,9 @@ const nav=$('nav'), side=$('aside'), found=el(null,'div','found')
 const box=el(null,'label','search')
 nav.before(box,found)
 box.append(button(null,Search,'Search',()=>search()))
-const query=field(box,'text','',find)
+const query=field(box,'text','',find,'Search pages and notes')
 query.placeholder='Search'
 query.enterKeyHint='go'
-query.setAttribute('aria-label','Search pages and notes')
 el(box,'kbd','','Ctrl K')
 found.hidden=true
 let open, lines=[], doomed=[], timer, drawn
@@ -72,7 +71,7 @@ function remove(p) {
     clearTimeout(timer)
     Local.set('doomed','[]')
     for (const {p,i,spare} of doomed.splice(0).reverse()) {
-      const extra=pages.findIndex(o=>o.id===spare.id&&!Store.getDoc(o.id)&&Object.keys(views).every(m=>!Store.getItems(o.id,m).length))
+      const extra=pages.findIndex(o=>o.id===spare.id&&!filled(o.id).length)
       if (extra>=0) pages.splice(extra,1)
       if (!pages.some(o=>o.id===p.id)) pages.splice(i,0,p)
     }
@@ -154,10 +153,8 @@ nav.ondblclick=e=>{
 }
 
 function read(html,at) {
-  const t=el(null,'template')
-  t.innerHTML=html
-  const count=counter(), blocks=[...t.content.querySelectorAll('p,h1,h2,h3,h4,h5,h6,pre,div,figcaption')].filter(n=>!n.querySelector('p,div,h1,h2,h3,h4,h5,h6,pre'))
-  for (const n of blocks.length?blocks:[t.content]) if (n.textContent.trim()) lines.push({...at,text:n.textContent.trim(),plain:plain(n),nth:count(plain(n))})
+  const {content}=template(html), count=counter(), blocks=[...content.querySelectorAll('p,h1,h2,h3,h4,h5,h6,pre,div,figcaption')].filter(n=>!n.querySelector('p,div,h1,h2,h3,h4,h5,h6,pre'))
+  for (const n of blocks.length?blocks:[content]) if (n.textContent.trim()) lines.push({...at,text:n.textContent.trim(),plain:plain(n),nth:count(plain(n))})
 }
 export function search() {
   side.classList.remove('compact')

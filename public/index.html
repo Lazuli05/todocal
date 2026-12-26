@@ -54,7 +54,6 @@ try {
 }
 const api = { doc, collection, getDoc, getDocs, setDoc, deleteDoc, onSnapshot, serverTimestamp, writeBatch, increment, signOut };
 
-const EMAIL_KEY = "todocal:signin-email";
 const loading = document.getElementById("loading");
 const form = document.getElementById("signin");
 const input = document.getElementById("signin-email");
@@ -66,10 +65,6 @@ function say(text, isError) {
   msg.textContent = text;
   msg.classList.toggle("error", !!isError);
 }
-
-function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
-function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
-function lsDel(k) { try { localStorage.removeItem(k); } catch (e) {} }
 
 function showForm() {
   loading.hidden = true;
@@ -87,7 +82,7 @@ async function finishLink(email) {
     history.replaceState(null, "", location.pathname);
     await signInWithEmailLink(auth, email, pendingLink);
     pendingLink = null;
-    lsDel(EMAIL_KEY);
+    Local.set("signin-email", "");
   } catch (e) {
     btn.disabled = false;
     say(e.code === "auth/invalid-action-code" || e.code === "auth/expired-action-code"
@@ -115,7 +110,7 @@ form.addEventListener("submit", async (e) => {
   say("Sending...");
   try {
     await sendSignInLinkToEmail(auth, email, { url: location.origin + location.pathname, handleCodeInApp: true });
-    lsSet(EMAIL_KEY, email);
+    Local.set("signin-email", email);
     say("Check " + email + " for the sign-in link. Open it on this device; it signs in this browser.");
   } catch (err) {
     say(err.code === "auth/quota-exceeded"
@@ -171,7 +166,7 @@ onAuthStateChanged(auth, (user) => {
   if (!pendingLink) return;
   label.textContent = "Confirm your email to finish signing in on this device.";
   btn.textContent = "Sign in";
-  const saved = lsGet(EMAIL_KEY);
+  const saved = Local.get("signin-email");
   if (!saved) return;
   input.value = saved;
   finishLink(saved);

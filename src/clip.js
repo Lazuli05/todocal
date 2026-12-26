@@ -1,4 +1,4 @@
-import { el, json } from './ui'
+import { json, template } from './ui'
 import { picture } from './editor'
 import { png, print } from './photo'
 import { free } from './shapes'
@@ -54,8 +54,7 @@ export function clipboard({body,pageId,boxes,put,save,log,done,menu,erase,cards,
   }
   async function bring(e,p) {
     const data=e.clipboardData||e.dataTransfer, files=[...data.files].filter(f=>f.type.startsWith('image/'))
-    const html=data.getData('text/html'), plain=data.getData('text/plain').trim(), page=el(null,'template')
-    page.innerHTML=html
+    const html=data.getData('text/html'), plain=data.getData('text/plain').trim(), page=template(html)
     const own=json(page.content.querySelector('[data-board]')?.dataset.board,null)
     if (!own&&!files.length&&!html&&!plain) return
     e.preventDefault()
@@ -85,8 +84,7 @@ export function clipboard({body,pageId,boxes,put,save,log,done,menu,erase,cards,
     const list=chosen(), items=list.map(b=>b.item)
     if (!items.length||!getSelection().isCollapsed) return
     e.preventDefault()
-    const html=items.map(i=>i.html||(i.src?'<figure source="'+escapeHtml(i.src)+'"'+(i.caption?' caption="'+escapeHtml(i.caption)+'"':'')+'></figure>':'')).join(''), words=el(null,'template')
-    words.innerHTML=html.replace(/<\/(p|h\d|li)>/g,'$&\n')
+    const html=items.map(i=>i.html||(i.src?'<figure source="'+escapeHtml(i.src)+'"'+(i.caption?' caption="'+escapeHtml(i.caption)+'"':'')+'></figure>':'')).join(''), words=template(html.replace(/<\/(p|h\d|li)>/g,'$&\n'))
     e.clipboardData.setData('text/html','<div data-board="'+escapeHtml(JSON.stringify(items))+'">'+html+'</div>')
     e.clipboardData.setData('text/plain',words.content.textContent.trim())
     const img=items.length===1&&list[0].querySelector('.photo img')
