@@ -22,7 +22,7 @@
 [data-look=rose] {--bg:#fffafb; --side:#f9eff2; --panel:#f3e4e9; --fg:#36262c; --muted:#765c65; --line:#efdfe4; --border:#d9c0c8}
 .still,.still * {transition:none!important;animation:none!important}
 * {box-sizing:border-box;scrollbar-width:thin;scrollbar-color:var(--border) transparent}
-[hidden],.folded,.hideDone .ProseMirror li[data-checked=true],.hideDone .refs .done {display:none!important}
+[hidden],.folded,.hideDone .ProseMirror li[data-checked=true]:not(.shown),.hideDone .refs .done {display:none!important}
 body {margin:0;height:100dvh;display:flex;background:var(--bg);color:var(--fg);overflow:hidden;accent-color:var(--accent)}
 button,input,select {color:inherit;font:inherit}
 button,label,header,footer,.tools,.boardBar,.context,.week {display:flex;align-items:center;gap:var(--s8)}
@@ -80,7 +80,8 @@ kbd {font:var(--meta) var(--mono);color:var(--muted);position:absolute;right:var
 .page {color:var(--fg);padding-right:var(--s32)}
 :is(.current .page,footer .active) {background:none;color:var(--fg);font-weight:600}
 :is(.current .page,footer .active):after {inset:var(--s8) auto var(--s8) 0;width:2px;height:auto}
-.page span,.title span,.toggles span {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+:is(.page,.title) span {display:flex;min-width:0;white-space:pre}
+:is(.page,.title) i {font-style:normal;overflow:hidden;text-overflow:ellipsis}
 .more {position:absolute;right:0;top:0;opacity:0}
 nav>div:is(:hover,:focus-within,.current) .more {opacity:1}
 @media(hover:none) {.more {opacity:.7}}
@@ -140,7 +141,9 @@ section:hover>header>.expand,.expand:is(:focus-visible,.solo) {opacity:1}
 .settings .pick:not(:has(.look)) {gap:0;border:1px solid var(--edge);border-radius:var(--r6)}
 .settings .control>button:not(.swatch,.value) {border:1px solid var(--edge)}
 .settings .pick:not(:has(.look))>button {border:0!important}
-.settings .control input[type=range] {width:10rem;padding:0;border:0;background:none}
+.settings .control input[type=range] {appearance:none;width:10rem;padding:0;border:0;background:linear-gradient(var(--edge) 0 0) center/100% 4px no-repeat;cursor:pointer}
+.settings ::-webkit-slider-thumb {appearance:none;width:var(--icon);height:var(--icon);border-radius:50%;background:var(--ink);box-shadow:0 0 0 2px var(--side)}
+.settings ::-moz-range-thumb {width:var(--icon);height:var(--icon);border:0;border-radius:50%;background:var(--ink);box-shadow:0 0 0 2px var(--side)}
 .settings .control input[type=color] {width:var(--control);padding:2px;cursor:pointer}
 .settings .control .value {width:3.6rem;font-family:var(--mono)}
 .settings .control select {max-width:15rem}
@@ -196,7 +199,7 @@ li[data-checked]>label {align-self:flex-start;height:calc(var(--leading)*1em)}
 input[type=checkbox] {width:1em;height:1em;margin:0;cursor:pointer}
 [data-checked=true]>div>p,.done {text-decoration:line-through;color:var(--muted)}
 .ProseMirror hr {border:none;border-top:1px solid var(--border);margin:1rem 0}
-blockquote {padding-left:1rem;border-left:3px solid var(--accent);color:var(--muted)}
+blockquote {padding-left:1rem;border-left:3px solid var(--ink);color:var(--muted)}
 pre,code {background:var(--panel);border-radius:.3rem;padding:.1em .25em}
 pre {white-space:pre-wrap}
 :is(.ProseMirror-selectednode:not(figure),.ProseMirror-selectednode>.frame) {outline:2px solid var(--ink)}
@@ -205,7 +208,7 @@ figure {margin:var(--s12) 0;line-height:0}
 .ProseMirror figure figcaption {position:static;width:auto;background:none;color:var(--muted);font-size:var(--meta);padding-top:var(--s4)}
 .frame {position:relative;display:inline-block}
 .frame img {width:100%}
-.grip {display:block;width:12px;height:12px;position:absolute;right:-4px;bottom:-4px;background:var(--accent);border:2px solid var(--bg);border-radius:3px;cursor:nwse-resize;touch-action:none}
+.grip {display:block;width:12px;height:12px;position:absolute;right:-4px;bottom:-4px;background:var(--ink);border:2px solid var(--bg);border-radius:3px;cursor:nwse-resize;touch-action:none}
 figure .grip:after {content:'';position:absolute;inset:-12px}
 .grip.left {right:auto;left:-4px;cursor:nesw-resize}
 figure:not(:hover,.ProseMirror-selectednode) .grip {opacity:0;pointer-events:none}
@@ -231,7 +234,7 @@ figure:not(:hover,.ProseMirror-selectednode) .grip {opacity:0;pointer-events:non
 .edge {z-index:1}
 .edge.col {z-index:2;left:calc(var(--at) - 6px);top:var(--bar);width:12px;height:var(--h);cursor:col-resize}
 .edge.row {top:calc(var(--bar) + var(--at) - 4px);left:0;height:8px;width:var(--w);cursor:row-resize}
-.edge:before,.drop {content:'';position:absolute;border-radius:2px;background:var(--accent)}
+.edge:before,.drop {content:'';position:absolute;border-radius:2px;background:var(--ink)}
 .edge:before {opacity:0;transition:opacity .12s}
 .edge:is(:hover,:active):before {opacity:1}
 .edge.col:before {inset:0 4.5px}
@@ -241,7 +244,7 @@ figure:not(:hover,.ProseMirror-selectednode) .grip {opacity:0;pointer-events:non
 .grow {border-radius:4px;background:var(--side);cursor:copy}
 .grow.col {left:calc(var(--w) + 2px);top:var(--bar);height:var(--h);width:calc(var(--bar) - 2px + var(--grow,0px))}
 .grow.row {left:0;top:calc(var(--bar) + var(--h) + 2px);width:min(var(--w),100%);height:calc(var(--bar) - 2px + var(--grow,0px));z-index:2}
-.track:is(:hover,:active) {background:var(--accent)}
+.track:is(:hover,:active) {background:var(--ink)}
 .grow:is(:hover,:active) {background:var(--soft);color:var(--ink)}
 @media (pointer:coarse) {
   .grid {--bar:22px}
@@ -256,7 +259,7 @@ td,th {border:1px solid var(--border);position:relative;vertical-align:top;paddi
 th {background:var(--panel);text-align:left}
 .selectedCell:after {content:'';position:absolute;inset:0;pointer-events:none;background:var(--accent);opacity:.2}
 .chip {display:inline-flex;font:1em var(--doc);min-height:0;padding:0 .35em;vertical-align:baseline}
-.query {display:block;border-left:2px solid var(--accent);padding-left:.75rem;margin:.4rem 0}
+.query {display:block;border-left:2px solid var(--ink);padding-left:.75rem;margin:.4rem 0}
 .refs li {position:relative;list-style:none;cursor:pointer}
 .refs li p {flex:1 1 9rem;margin:0}
 .refs .done {text-decoration:none}
@@ -293,17 +296,17 @@ article:is(:hover,:focus-within) .entries>.editor>.ProseMirror>p:last-child:has(
 .overdue[open] {border-bottom:1px solid var(--line);padding-bottom:.3rem;margin-bottom:.3rem}
 .calendar .aim {background:var(--soft)}
 .carried {top:0;left:0;max-width:16rem;padding:.4rem .7rem;border:1px solid var(--border);border-radius:.5rem;background:var(--side);font-family:var(--doc);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-@container (max-width:30rem) {
+@container (max-width:33rem) {
   .week {gap:0;font-size:.88rem}
   .week button {padding:.3rem}
-  .week .month {min-width:0;flex:0 1 auto;padding:.2rem}
+  .week .month {min-width:max-content;padding:.2rem}
   .week .month i {display:none}
   .calendarZoom button {padding:.4rem .3rem}
   .calendar article {padding:.5rem .35rem;gap:1rem}
   .week .today {margin:0;padding:.3rem .4rem}
 }
-@container (max-width:25rem) {.week button:not(.today) {display:none} .week .month i {display:inline}}
-@container (max-width:21rem) {.week {flex-basis:100%} .week button:not(.today) {display:flex}}
+@container (max-width:27rem) {.week button:not(.today) {display:none} .week .month i {display:inline}}
+@container (max-width:24rem) {.week {flex-basis:100%} .week button:not(.today) {display:flex}}
 .whiteboard {position:relative;overflow:clip;outline:none;cursor:grab;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 .whiteboard,.whiteboard * {touch-action:none}
 .whiteboard:is(.dragging,.space),.whiteboard.space * {cursor:grabbing}
@@ -312,7 +315,7 @@ article:is(:hover,:focus-within) .entries>.editor>.ProseMirror>p:last-child:has(
 .world:not(:empty)~.hint {display:none}
 .world,.box,.shaft,.photo img {position:absolute;transform-origin:0 0}
 .box {cursor:move;background:var(--side);border-radius:var(--r6);box-shadow:0 0 0 1px var(--border)}
-.box.selected:not(.arrow),.box.target {box-shadow:0 0 0 1px var(--accent)}
+.box.selected:not(.arrow),.box.target {box-shadow:0 0 0 1px var(--ink)}
 .box.text {background:color-mix(in srgb,var(--card,var(--side)) 24%,var(--side))}
 .text .editor {height:100%;overflow:auto}
 .text .ProseMirror {padding:.7em var(--s24);min-height:100%}
@@ -329,20 +332,20 @@ article:is(:hover,:focus-within) .entries>.editor>.ProseMirror>p:last-child:has(
 .cropping .photo {overflow:visible}
 .cropping figcaption,figcaption:empty:not([contenteditable=plaintext-only]) {display:none}
 figcaption {position:absolute;top:100%;width:100%;text-align:center;font-size:var(--meta);line-height:1.5;min-height:1.5em;background:var(--side);overflow-wrap:anywhere;outline:none}
-figcaption[contenteditable=plaintext-only] {box-shadow:0 0 0 2px var(--accent)}
+figcaption[contenteditable=plaintext-only] {box-shadow:0 0 0 2px var(--ink)}
 .arrow {background:none;box-shadow:none}
 .shaft {height:3px;margin-top:-1.5px;transform-origin:0 50%;background:var(--ink)}
 .shaft:before {content:'';position:absolute;inset:-10px 0}
 .shaft:after {content:'';position:absolute;right:0;top:-6px;width:12px;height:12px;transform:rotate(45deg);border:solid var(--ink);border-width:3px 3px 0 0}
 .handles,.marquee,.guide {position:absolute;top:0;left:0;pointer-events:none}
-.handles:not(.line) {outline:1px solid var(--accent)}
+.handles:not(.line) {outline:1px solid var(--ink)}
 .handles.cropping {box-shadow:0 0 0 200vmax #0009}
-.marquee {border:1px solid var(--accent);background:color-mix(in srgb,var(--accent) 12%,transparent)}
-.guide {width:1px;height:100%;background:var(--accent)}
+.marquee {border:1px solid var(--ink);background:color-mix(in srgb,var(--ink) 12%,transparent)}
+.guide {width:1px;height:100%;background:var(--ink)}
 .guide.across {width:100%;height:1px}
-.handles i {position:absolute;width:12px;height:12px;margin:-6px;background:var(--accent);border:2px solid var(--bg);border-radius:3px;pointer-events:auto;cursor:nwse-resize}
+.handles i {position:absolute;width:12px;height:12px;margin:-6px;background:var(--ink);border:2px solid var(--bg);border-radius:3px;pointer-events:auto;cursor:nwse-resize}
 .handles i:before {content:'';position:absolute;inset:-12px -4px -4px -12px}
-.handles .end {border-radius:50%;cursor:crosshair;background:var(--bg);border-color:var(--accent)}
+.handles .end {border-radius:50%;cursor:crosshair;background:var(--bg);border-color:var(--ink)}
 .handles .end:before {inset:-10px}
 .arrow.selected .shaft {box-shadow:0 0 0 2px var(--soft)}
 .handles :is(.ne,.sw) {cursor:nesw-resize}
@@ -356,9 +359,9 @@ figcaption[contenteditable=plaintext-only] {box-shadow:0 0 0 2px var(--accent)}
 .handles .edge:before {inset:-6px}
 .handles .edge:is(.n,.s) {width:26px;margin-left:-13px;cursor:ns-resize}
 .handles .edge:is(.e,.w) {height:26px;margin-top:-13px;cursor:ew-resize}
-.handles .link {width:11px;height:11px;margin:-5.5px;border-radius:50%;background:var(--bg);border-color:var(--accent);cursor:crosshair}
+.handles .link {width:11px;height:11px;margin:-5.5px;border-radius:50%;background:var(--bg);border-color:var(--ink);cursor:crosshair}
 .handles .link:before {inset:-8px}
-.handles .link:hover {background:var(--accent)}
+.handles .link:hover {background:var(--ink)}
 .dragging .link {visibility:hidden}
 .whiteboard.drawing,.whiteboard.drawing * {cursor:crosshair}
 .boardBar,.context {position:absolute;max-width:calc(100% - var(--s16));padding:calc(3*var(--u));gap:0;cursor:default}
@@ -410,8 +413,8 @@ main>#toast.error {position:static;transform:none;max-width:none;justify-content
   body:has(.ProseMirror:focus) .dock .format {display:flex}
   .format .formats {flex-wrap:nowrap;justify-content:flex-start;overflow:auto hidden;height:48px;align-items:center;scrollbar-width:none;overscroll-behavior:contain}
   .format .formats button {flex:none;min-width:44px;margin:0}
-  aside,aside.compact {position:fixed;inset:0 auto 0 0;z-index:12;width:min(20rem,86vw);padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom) env(safe-area-inset-left);box-shadow:0 0 0 100vmax #0007;transition:transform var(--slow) ease-out,visibility var(--slow),box-shadow var(--slow)}
-  aside.compact {transform:translateX(-100%);visibility:hidden;box-shadow:0 0 0 100vmax #0000}
+  aside {position:fixed;inset:0 auto 0 0;z-index:12;width:min(20rem,86vw);padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom) env(safe-area-inset-left);box-shadow:0 0 0 100vmax #0007;transition:transform var(--slow) ease-out,box-shadow var(--slow)}
+  aside.compact {transform:translateX(-100%);visibility:hidden;box-shadow:0 0 0 100vmax #0000;transition:transform var(--slow) ease-out,visibility var(--slow),box-shadow var(--slow)}
   aside header button:not(#sync),.task,.toggles span,kbd {display:none}
   .title:not(.back) svg {display:block}
   header .title {max-width:100%;flex:1;justify-content:flex-start;gap:12px;font-size:1.12rem}
@@ -488,7 +491,7 @@ main>#toast.error {position:static;transform:none;max-width:none;justify-content
 @container (width < 36rem) or (height < 32rem) {
   .previewLines {display:flex;justify-content:center;gap:3px;inset:calc(1.6rem + 4px) 0 auto}
   .previewLines b {display:none}
-  .previewLines span {width:5px;height:5px;padding:0;margin:0;border-radius:50%;font-size:0;background:var(--accent)}
+  .previewLines span {width:5px;height:5px;padding:0;margin:0;border-radius:50%;font-size:0;background:var(--ink)}
   .previewLines .done {background:var(--muted);opacity:.45}
   .day strong {top:1px;left:50%;transform:translateX(-50%);width:1.6rem;height:1.6rem}
 }
@@ -544,7 +547,7 @@ main>#toast.error {position:static;transform:none;max-width:none;justify-content
 .rows .rest {background:repeating-linear-gradient(135deg,var(--panel) 0 3px,transparent 3px 6px) padding-box}
 .tracker .starts {border-left-color:var(--line)}
 .rows button.cell:hover {box-shadow:inset 0 0 0 1px var(--border)}
-.rows .cell.now {box-shadow:inset 0 0 0 1px var(--accent)}
+.rows .cell.now {box-shadow:inset 0 0 0 1px var(--ink)}
 .rows input.cell {text-align:center;background:var(--bg);border-color:var(--ink)}
 .rows input[aria-invalid=true] {border-color:var(--danger);outline-color:var(--danger)}
 :is(.adder,.rows .cell):focus-visible {outline-offset:-2px}

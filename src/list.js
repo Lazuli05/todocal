@@ -53,7 +53,6 @@ export function view(body,pageId,name,build) {
     state,items,change,draw:body.draw,
     update:(id,fn,label)=>change(list=>{ const it=list.find(i=>i.id===id); if (it) fn(it) },label),
     add(item) {
-      if (['Whiteboard','Tracker','Projects'].flatMap(v=>Store.getItems(pageId,v)).length>=500) return toast('This page is full (500 items).',true)
       change(list=>list.push({id:uid(),view:name,...item}))
       body.draw()
     },

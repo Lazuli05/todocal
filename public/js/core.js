@@ -58,6 +58,10 @@ function parseKey(k) {
   return new Date(y, m - 1, d);
 }
 
+function isDay(k) {
+  return /^\d{4}-\d\d-\d\d$/.test(k) && keyFor(parseKey(k)) === k;
+}
+
 function today() {
   const d = new Date();
   d.setHours(0, 0, 0, 0);

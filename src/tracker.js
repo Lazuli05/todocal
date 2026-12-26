@@ -79,6 +79,8 @@ export function tracker(body,tools,pageId) {
       if (number) c.removeAttribute('aria-pressed')
       else c.setAttribute('aria-pressed',!!v)
     }
+  }
+  function total() {
     const due=items().map(h=>[h,parse(h.name)]).filter(([h,k])=>!resting(h,day(0))&&(!k.weekly||read(h,day(0))||week(h,getWeekStart(today()))<k.goal))
     corner.today=due.length?due.filter(([h,k])=>read(h,day(0))>=(k.weekly?1:k.goal)).length+'/'+due.length+' today':''
     where()
@@ -92,6 +94,7 @@ export function tracker(body,tools,pageId) {
     update(row.habit.id,h=>write(h,iso,value),'')
     write(row.habit,iso,value)
     paint(row)
+    total()
   }
   function type(cell,start='') {
     const row=cell.closest('.habit'), iso=cell.dataset.day, input=field(null,'text',start||read(row.habit,iso)||'',()=>{})
@@ -167,6 +170,7 @@ export function tracker(body,tools,pageId) {
       update(h.id,it=>it.name=v)
       h.name=v
       paint(row)
+      total()
     },()=>remove(h.id))
     form.lastChild.before(swatches(null,h.color,color=>{
       update(h.id,it=>it.color=color)
@@ -197,6 +201,7 @@ export function tracker(body,tools,pageId) {
       }
     }
     for (const row of body.querySelectorAll('.habit')) grow(row)
+    total()
   }
   body.sync=()=>{
     stale=!!rows.querySelector('input.cell')
@@ -240,6 +245,6 @@ export function tracker(body,tools,pageId) {
     fill()
     if (body.restored||!body.clientWidth) return
     body.restored=true
-    body.scrollTo(left||0,at||0)
+    body.scrollTo(left||0,body.scrollTop||at||0)
   }).observe(body)
 }

@@ -2,7 +2,7 @@ import { Download, Upload, LogOut } from 'lucide'
 import { $, el, button, field, download, pickFiles, mobile } from './ui'
 import { palette, swatches } from './list'
 import { pages, views, save, render, configuring } from './app'
-import { addPage, sidebar } from './sidebar'
+import { addPage, sidebar, removal } from './sidebar'
 
 const defaults={
   accent:'#639afb',scale:100,collapsed:'false',calendarZoom:0,start:'last',still:'false',spellcheck:'false',hideDone:'false',
@@ -100,12 +100,13 @@ export function settings(body) {
     if (!start.value) start.value='last'
   }
   list()
+  body.sync=list
   start.onchange=()=>set('start',start.value)
   const data=row('Backup','Imported pages are added next to yours'), note=data.parentNode.querySelector('small')
   note.role='status'
   button(data,Download,'Export backup',backup).append('Export')
   button(data,Upload,'Import backup',()=>pickFiles('.json,application/json',([f])=>f.text().then(restore).catch(()=>'That file is not a Todocal backup.').then(text=>{ if (text) note.textContent=text; list() }))).append('Import')
-  button(row('Account'),LogOut,'Sign out',signOutNow).append('Sign out')
+  button(row('Account'),LogOut,'Sign out',()=>{ removal(); signOutNow() }).append('Sign out')
   const keys=el(el(sheet,'section','wide'),'details')
   keys.open=!mobile.matches
   el(keys,'summary','','Shortcuts')
@@ -132,9 +133,9 @@ async function restore(text) {
     moved[ref]=copy
   }
   const fix=v=>JSON.parse(JSON.stringify(v).replace(/fbimg:[\w-]+/g,ref=>moved[ref]||ref).replace(/(data-target=\\")([^"\\]+)/g,(all,key,id)=>key+(ids[id]||id)))
-  const added=overview.pages.map(({id,name,modes,views:wide,split})=>{
+  const added=overview.pages.map(({id,name,modes=[],views:wide,split,split2})=>{
     const known=(wide||modes).filter(m=>views[m])
-    const p=addPage(String(name),known.length?known:['Doc'],{split})
+    const p=addPage(String(name),known.length?known:['Doc'],{split,split2})
     ids[id]=p.id
     return [p,docs[id]]
   })
@@ -145,7 +146,7 @@ async function restore(text) {
   }
   for (const days of Object.values(cal)) for (const [iso,html] of Object.entries(fix(days))) {
     const mine=Store.getDay(iso)
-    if (/^\d{4}-\d\d-\d\d$/.test(iso)&&!mine.includes(html)) Store.setDay(iso,mine+html)
+    if (isDay(iso)&&!mine.includes(html)) Store.setDay(iso,mine+html)
   }
   save()
   configuring?sidebar():render()

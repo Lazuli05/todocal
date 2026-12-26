@@ -31,7 +31,7 @@ export function travel(redo,pageId=now,entry) {
   for (const next of will) {
     const old=find(was,next), it=find(list,next)
     if (!old&&!it) list.push(next)
-    if (old&&it) for (const k of new Set([...Object.keys(old),...Object.keys(next)])) if (!same(old[k],next[k])) it[k]=next[k]
+    if (old&&it) list[list.indexOf(it)]=Store.merge(old,next,it)
   }
   if (name!=='Whiteboard') {
     const rank=new Map(will.map((i,n)=>[i.id,n]))

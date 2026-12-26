@@ -1,5 +1,5 @@
 import { PanelLeft, Menu, ArrowLeft, Settings, Plus, Check, SquareCheckBig, FileText, CalendarDays, PanelsTopLeft, CalendarCheck2, Layers, Maximize2, Minimize2 } from 'lucide'
-import { $, el, icon, button, drag, sortable, mobile } from './ui'
+import { $, el, icon, button, drag, sortable, json, title as show, mobile } from './ui'
 import { edit, toolbar, dispose, sync } from './editor'
 import { board } from './board'
 import { calendar, quickTask } from './calendar'
@@ -7,7 +7,7 @@ import { tracker } from './tracker'
 import { projects } from './projects'
 import { refresh, receive } from './dates'
 import { theme, pref, settings } from './settings'
-import { sidebar, rename, removal, search } from './sidebar'
+import { sidebar, rename, removal, search, unique, full } from './sidebar'
 
 export const views = {
   Doc:{icon:FileText,mount(body) {
@@ -54,7 +54,6 @@ function load() {
     pages = [{id:'planner',name:'Notes',modes:['Doc','Calendar']},{id:'vision-default',name:'Vision Board',modes:['Whiteboard']}]
     Store.seedPages(pages)
   }
-  for (const p of pages) p.modes ??= ['Doc']
   page = pages.find(p=>p.id===page?.id) || !page&&pages.find(p=>p.id===start) || pages.find(p=>p.id===last) || pages[0]
   order=arrange(page)
 }
@@ -66,14 +65,16 @@ export function openPage(p,mode) {
   const same=p.id===page.id&&!configuring
   if (!same) {
     order=arrange(p)
-    adding=false
+    adding=!Store.getDoc(p.id)&&!Object.keys(views).some(m=>Store.getItems(p.id,m).length)
     recent=[]
   }
   page=p
   configuring=false
   solo=mode&&(mobile.matches||!p.modes.includes(mode))?mode:null
   Local.set('active',p.id)
-  same?arrive():render()
+  if (same) return arrive()
+  render()
+  if (!mobile.matches) $('nav .current')?.scrollIntoView({block:'nearest'})
 }
 export function configure() {
   if (mobile.matches) compact()
@@ -99,10 +100,9 @@ function pick(m) {
   arrive()
 }
 export function heading() {
-  name.textContent=configuring?'Settings':page.name
+  show(name,configuring?'Settings':page.name)
   document.title=name.textContent+' · Todocal'
-  title.title=configuring?'Back to '+page.name:mobile.matches?'Pages':'Rename page'
-  title.setAttribute('aria-label',title.title+(configuring?'':': '+page.name))
+  title.title=title.ariaLabel=configuring?'Back to '+page.name:(mobile.matches?'Pages: ':'Rename page: ')+page.name
   title.classList.toggle('back',!!configuring)
   title.replaceChildren(icon(configuring?ArrowLeft:Menu),name)
 }
@@ -118,7 +118,9 @@ function header() {
       el(b,'span','',m)
       b.setAttribute('aria-pressed',shown().includes(m))
     }
-    button(toggles,Plus,'Add a view',()=>{ adding=!adding; header() }).setAttribute('aria-expanded',!!adding)
+    const more=button(toggles,Plus,'Add a view',()=>{ adding=!adding; header() })
+    el(more,'span','','View')
+    more.setAttribute('aria-expanded',!!adding)
     if (held) toggles.querySelector('[title="'+held+'"]')?.focus()
   }
   dock.replaceChildren()
@@ -165,7 +167,7 @@ function mount(m) {
 }
 function layout() {
   const now=shown(), all=[...new Set([...page.modes,...now,...mobile.matches?['Calendar']:[]])]
-  const cols=[], bars=[], three=now.length>2
+  const cols=[], bars=[], three=now.length>2, held=[...panes.querySelectorAll('[role=separator]')].indexOf(document.activeElement)
   const min=()=>least()/panes.clientWidth*100, tight=100-min()*now.length<2
   const size=(a=page.split||(three?34:50),b=page.split2)=>{
     const first=clamp(a,min(),100-min()*bars.length), sizes=[first,clamp(b||(100-first)/2,min(),100-first-min())]
@@ -222,6 +224,7 @@ function layout() {
     }
   }
   size()
+  bars[held]?.focus()
 }
 function arrive() {
   if (!mobile.matches&&!side.contains(document.activeElement)) compact()
@@ -333,21 +336,42 @@ Store.init().then(()=>{
       return live.length<all.length&&arrive()
     }
     if (ev.type==='cal') return $('.calendar')?.sync?.()
-    if (ev.type==='overview') theme()
-    if (ev.pagesChanged) load()
-    if (ev.pagesChanged) render()
+    theme()
+    if (!ev.pagesChanged) return
+    const shape=()=>JSON.stringify([page.id,page.modes,page.split,page.split2]), was=page.id, before=shape()
+    load()
+    if (configuring) panes.firstChild.sync()
+    else if (page.id!==was) return render()
+    else if (shape()!==before) return arrive()
+    heading()
+    sidebar()
   })
+  const lost=Store.lost(), gone=json(Local.get('doomed'),[])
+  setTimeout(()=>{
+    if (!Store.synced()) return
+    Local.set('doomed',JSON.stringify(json(Local.get('doomed'),[]).filter(id=>!gone.includes(id))))
+    const back=Store.lost().filter(id=>lost.includes(id)&&(!gone.includes(id)||Store.deletePage(id))).slice(0,200-pages.length)
+    if (!back.length) return
+    for (const id of back) {
+      const modes=Object.keys(views).filter(m=>m==='Doc'?Store.getDoc(id):Store.getItems(id,m).length)
+      pages.push({id,name:unique('Recovered page'),modes})
+    }
+    save()
+    sidebar()
+    toast('Put back '+(back.length>1?back.length+' pages that were':'a page that was')+' missing from your list')
+  },15000)
   Store.join().then(p=>{
     if (!p) return
     let item=pages.find(other=>other.id===p.id)
     if (!item) {
+      if (full()) return
       while (pages.some(other=>other.name.toLowerCase()===p.name.toLowerCase())) p.name+=' (shared)'
       pages.push(item=p)
       save()
     }
     openPage(item)
   })
-  addEventListener('pagehide',()=>{ removal(); Store.flushAll() })
+  addEventListener('pagehide',()=>{ document.activeElement?.blur(); removal(); Store.flushAll() })
   setInterval(()=>{
     refresh()
     const now=keyFor(today())
