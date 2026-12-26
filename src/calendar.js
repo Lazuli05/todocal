@@ -405,11 +405,11 @@ export function calendar(body) {
     e.preventDefault()
     let date=parseKey(li.closest('[data-iso]').dataset.iso)
     do date=addDays(date,monthly&&/Up|Down/.test(e.key)?sign*7:sign); while (hide&&weekend(date))
-    const {line:{k,id,text},day}=li, inside=panel&&panel.contains(li), iso=keyFor(date)
+    const {line:{k,id,text,nth},day}=li, inside=panel&&panel.contains(li), iso=keyFor(date)
     reschedule([[li.line,day]],iso)
     if (inside) pick(date)
     const row=days.querySelector('[data-iso="'+iso+'"]')
-    const task=[...(inside?panel:row)?.querySelectorAll('.refs :is(li,span)')||[]].find(n=>n.line?.k===k&&n.line.id===id&&n.line.text===text)
+    const task=[...(inside?panel:row)?.querySelectorAll('.refs :is(li,span)')||[]].find(n=>n.line?.k===k&&n.line.id===id&&n.line.text===text&&n.line.nth===nth)
     if (inside) row?.scrollIntoView({block:'nearest'})
     ;(task?.querySelector('input,button')||task||row)?.focus()
   }

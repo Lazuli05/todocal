@@ -1,5 +1,5 @@
 import { Node, InputRule } from '@tiptap/core'
-import { pages, openPage } from './app'
+import { pages, page, openPage } from './app'
 import { openDate } from './calendar'
 import { legacy } from './editor'
 import { Selection, TextSelection } from '@tiptap/pm/state'
@@ -11,7 +11,7 @@ const week=['sunday','monday','tuesday','wednesday','thursday','friday','saturda
 const weekday=word=>week.findIndex(d=>word===d||word===d.slice(0,3))
 const near=(date,i,way)=>addDays(date,way*((way*(i-date.getDay())+7)%7))
 function day(word) {
-  if (/^\d{4}-\d\d-\d\d$/.test(word)) return keyFor(parseKey(word))===word ? parseKey(word) : null
+  if (/^\d{4}-\d\d-\d\d$/.test(word)) return isDay(word) ? parseKey(word) : null
   if (['today','day','tomorrow','yesterday'].includes(word)) return addDays(today(),word==='tomorrow'?1:word==='yesterday'?-1:0)
   const i=weekday(word)
   if (i>=0) return near(today(),i,1)
@@ -114,6 +114,7 @@ export function plain(node) {
   for (const n of copy.querySelectorAll('[data-kind],[data-dt],[data-cd],.token')) n.remove()
   return copy.textContent.trim()
 }
+export const counter=(seen={})=>key=>(seen[key]=(seen[key]??-1)+1)
 function scan(k,raw,p,mode,date) {
   if (!raw) return []
   if (cache.get(k)?.raw===raw) return cache.get(k).rows
@@ -121,7 +122,7 @@ function scan(k,raw,p,mode,date) {
   function read(html,it) {
     const tpl=el(null,'template')
     tpl.innerHTML=legacy(html)
-    const root=tpl.content, stamps=[...root.querySelectorAll('[data-date]')], tasks=items(root)
+    const root=tpl.content, stamps=[...root.querySelectorAll('[data-date]')], tasks=items(root), count=counter()
     for (const n of root.querySelectorAll('[data-kind="@@"]')) n.remove()
     for (const n of root.querySelectorAll('[data-target]')) n.textContent=label(n.dataset)
     const blocks=root.querySelectorAll('p,h1,h2,h3,h4,h5,h6,li,div,pre')
@@ -130,11 +131,12 @@ function scan(k,raw,p,mode,date) {
       const chips=[...block.querySelectorAll('[data-date]')], marks=chips.map(n=>[stamps.indexOf(n),n.dataset.date,n.dataset.until||n.dataset.date])
       const dates=marks.map(([,a,b])=>[a,b])
       if (date) dates.push([date,date])
+      const key=plain(block), nth=count(key)
       if (!dates.length) continue
-      const key=plain(block), n=tasks.indexOf(block.closest?.('li'))
+      const n=tasks.indexOf(block.closest?.('li'))
       for (const chip of chips) chip.remove()
       const text=block.textContent.trim()
-      if (text) rows.push({k,p:p?.id,mode,date,id:it?.id,card:it?.title,dates,marks,text,plain:key,n,checked:n>=0&&tasks[n].dataset.checked==='true',done:!!it?.done||isDone(block)})
+      if (text) rows.push({k,p:p?.id,mode,date,id:it?.id,card:it?.title,dates,marks,text,plain:key,nth,n,checked:n>=0&&tasks[n].dataset.checked==='true',done:!!it?.done||isDone(block)})
     }
   }
   if (!mode||mode==='Doc') read(raw)
@@ -185,7 +187,7 @@ export function receive(ed,html) {
   t.innerHTML=legacy(html)
   patch(ed,t.content,true)
 }
-const editor=l=>$(l.date?'[id="day-'+l.date+'"] .editor':l.mode==='Doc'?'.doc[data-key="'+l.p+'"] .editor':l.mode==='Projects'?'.projects [data-id="'+l.id+'"] .editor':'[id="box-'+l.id+'"] .editor')?.editor
+const editor=l=>l.date||l.p===page.id?$(l.date?'[id="day-'+l.date+'"] .editor':l.mode==='Doc'?'.doc[data-key="'+l.p+'"] .editor':l.mode==='Projects'?'.projects [data-id="'+l.id+'"] .editor':'[id="box-'+l.id+'"] .editor')?.editor:null
 function source(l) {
   const it=l.id&&Store.getItems(l.p,l.mode).find(i=>i.id===l.id), t=el(null,'template')
   t.innerHTML=legacy(editor(l)?.getHTML()??(l.date?Store.getDay(l.date):l.id?it?.html??textToHtml(it?.text):Store.getDoc(l.p)))
@@ -207,7 +209,7 @@ export function rewrite(l,fn) {
 }
 function current(l) {
   const own=index().filter(o=>o.k===l.k&&o.id===l.id&&o.text===l.text)
-  return own.find(o=>o.n===l.n)||own[0]
+  return own.find(o=>o.n===l.n&&(l.n>=0||o.nth===l.nth))||own.at(-1)
 }
 export const taskOn=(iso,n)=>index().find(l=>l.date===iso&&l.n===n)
 export const movable=(l,day)=>l.date===day?l.n>=0:l.marks.some(([,a,b])=>a<=day&&b>=day)
@@ -250,7 +252,7 @@ export function move(l,day,to) {
   if (own) rewrite({date:to},root=>append(root,li))
   const after=bare()
   return ()=>{
-    const row=current(own?{...now,k:'cal:'+to}:now)
+    const row=current(own?{...now,k:'cal:'+to,n:null}:now)
     if (!row) return toast('That task was edited, so it stays where it is.')
     if (own) rewrite(row,root=>{ li=take(root,row.n) })
     const same=bare()===after
@@ -266,22 +268,31 @@ export function reschedule(list,to) {
   if (undo.length) toast('Moved '+(undo.length>1?undo.length+' tasks':'“'+list[0][0].text.slice(0,40)+'”')+' to '+(relDay(to).includes(' ')?fmtDay(to):relDay(to)),false,8000,'Undo',()=>undo.reverse().forEach(back=>back()))
 }
 
-export function reveal({p,mode,id,date,text,plain:key}) {
+export function reveal({p,mode,id,date,text,plain:key,nth=0}) {
+  document.querySelectorAll('.shown[data-checked]').forEach(n=>n.classList.remove('shown'))
   if (date) openDate(date)
   else openPage(pages.find(o=>o.id===p?.id),mode)
-  const find=()=>date?$('[id="day-'+date+'"]'):id?$(mode==='Projects'?'.projects .details[data-id="'+id+'"]':'[id="box-'+id+'"]'):$('section[data-mode="'+mode+'"]')
+  const find=()=>date?$('[id="day-'+date+'"]'):id?$(mode==='Projects'?'.projects .details[data-id="'+id+'"]':mode==='Tracker'?'.habit[data-id="'+id+'"]>.name':'[id="box-'+id+'"]'):$('section[data-mode="'+mode+'"]')
   find()?.reveal?.()
   if (mode==='Projects'&&!find()) $('.projects .card[data-id="'+id+'"]')?.click()
   const root=find(), shelf=root?.closest('details')
   if (shelf) shelf.open=true
-  const seek=()=>[...root?.querySelectorAll('p,h1,h2,h3,h4,h5,h6,pre,figcaption,td,button,span')||[]].find(n=>!n.closest('.refs')&&(key?plain(n)===key:n.textContent.trim()===text))
+  const seek=()=>{
+    const all=[...root?.querySelectorAll('p,h1,h2,h3,h4,h5,h6,pre,figcaption,button,span')||[]].filter(n=>!n.closest('.refs')&&(key?plain(n)===key:n.textContent.trim()===text)&&!n.parentNode.closest('p,h1,h2,h3,h4,h5,h6,pre'))
+    return all[nth]||all[0]
+  }
   for (let i=0;i<6;i++) {
     let head=seek()?.closest('.folded')
     while (head?.matches('.folded')) head=head.previousElementSibling
     head?.querySelector('.fold')?.click()
   }
   const line=seek()
-  if (line?.closest('[data-checked=true]')) document.documentElement.classList.remove('hideDone')
+  for (let li=line?.closest('li');li;li=li.parentNode.closest('li')) {
+    const {domObserver}=li.closest('.editor').editor.view
+    domObserver.stop()
+    li.classList.add('shown')
+    domObserver.start()
+  }
   flash(line||id&&root)
 }
 function paint(root,now,draw) {

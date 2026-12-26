@@ -14,7 +14,7 @@ const blank=it=>it.type==='text'&&/^(<\/?(p|div|h\d|br)\b[^>]*>|\s|&nbsp;)*$/.te
 const typing=node=>node.closest?.('[contenteditable]:not([contenteditable=false]),input,textarea,select')
 
 export function board(body,tools,pageId) {
-  const session=sessions[pageId]??=(at=>({camera:at||{x:0,y:0,z:1},saved:!!at}))(json(Local.get(pageId+':camera'),null))
+  const session=sessions[pageId]??=(at=>({camera:at?.z?at:{x:0,y:0,z:1},saved:!!at?.z}))(json(Local.get(pageId+':camera'),null))
   const eye=session.camera, {past,future}=history(pageId)
   const grid=el(body,'div','grid'), world=el(body,'div','world')
   el(body,'p','hint muted',matchMedia('(pointer:coarse)').matches?'Double-tap to write, or add an image or arrow below':'Double-click to write · paste or drop images · scroll to move around')
