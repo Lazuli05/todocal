@@ -5,14 +5,15 @@ import { board } from './board'
 import { calendar, quickTask } from './calendar'
 import { tracker } from './tracker'
 import { projects } from './projects'
-import { refresh } from './dates'
+import { refresh, receive } from './dates'
 import { theme, pref, settings } from './settings'
 import { sidebar, rename, removal, search } from './sidebar'
 
 export const views = {
   Doc:{icon:FileText,mount(body) {
     body.dataset.key=page.id
-    edit(body,Store.getDoc(page.id),html=>Store.setDoc(page.id,html),'Write, or type / for blocks, @ for dates')
+    const ed=edit(body,Store.getDoc(page.id),html=>Store.setDoc(page.id,html),'Write, or type / for blocks, @ for dates')
+    body.sync=()=>receive(ed,Store.getDoc(page.id))
     body.scrollTop=Number(Local.get(page.id+':scroll'))||0
   }},
   Calendar:{icon:CalendarDays,shared:true,mount:body=>calendar(body)},
@@ -34,8 +35,9 @@ export let pages, page, configuring
 let solo, order, adding, recent=[]
 export const save=()=>Store.setPages(pages)
 export const write=()=>$('.doc .editor')?.editor.commands.focus('end')
-const room=width=>Math.max(1,Math.floor((innerWidth/parseFloat(getComputedStyle(document.documentElement).fontSize)-width)/23))
-export const compact=()=>side.classList.toggle('compact',mobile.matches||pref('collapsed')==='true'||!!page&&!configuring&&!solo&&page.modes.length>room(14))
+const least=()=>23*parseFloat(getComputedStyle(document.documentElement).fontSize)
+const room=width=>Math.max(1,Math.floor((innerWidth/least()*23-width)/23))
+export const compact=()=>side.classList.toggle('compact',mobile.matches||pref('collapsed')==='true'||!!page&&!configuring&&!solo&&Math.min(3,page.modes.length)>room(14))
 const collapse=()=>{
   const small=side.classList.toggle('compact')
   if (mobile.matches) return
@@ -80,18 +82,20 @@ export function configure() {
 }
 export function toggle(p,m) {
   const on=p.modes.includes(m), here=p===page
-  if (!on||!here||!solo&&shown().includes(m)) {
-    if (on&&p.modes.length===1) return
-    p.modes=on?p.modes.filter(o=>o!==m):[...p.modes.slice(0,2),m]
-    if (here) {
-      p.modes.sort((a,b)=>order.indexOf(a)-order.indexOf(b))
-      adding=on
-    }
-    save()
+  if (on&&p.modes.length===1) return
+  p.modes=on?p.modes.filter(o=>o!==m):[...p.modes,m]
+  if (here) {
+    p.modes.sort((a,b)=>order.indexOf(a)-order.indexOf(b))
+    adding=on
   }
+  save()
   if (!here) return sidebar()
+  if (on&&solo===m) solo=null
+  on||mobile.matches?arrive():pick(m)
+}
+function pick(m) {
   recent=[m,...recent.filter(o=>o!==m)]
-  if (!mobile.matches) solo=null
+  solo=null
   arrive()
 }
 export function heading() {
@@ -110,7 +114,7 @@ function header() {
     for (const m of order) {
       const on=page.modes.includes(m)
       if (!on&&!adding) continue
-      const b=button(toggles,views[m].icon,m,()=>toggle(page,m),on?'sort':'off')
+      const b=button(toggles,views[m].icon,m,()=>on&&(solo||!shown().includes(m))?pick(m):toggle(page,m),on?'sort':'off')
       el(b,'span','',m)
       b.setAttribute('aria-pressed',shown().includes(m))
     }
@@ -135,7 +139,7 @@ function header() {
 }
 const shown=()=>{
   if (mobile.matches||solo) return [solo||page.modes[0]]
-  const top=[...new Set([...recent,...page.modes])].filter(m=>page.modes.includes(m)).slice(0,room(side.matches('.compact')?3.5:14))
+  const top=[...new Set([...recent,...page.modes])].filter(m=>page.modes.includes(m)).slice(0,Math.min(3,room(side.matches('.compact')?3.5:14)))
   return page.modes.filter(m=>top.includes(m))
 }
 sortable(toggles,'x',(from,to)=>{
@@ -161,41 +165,66 @@ function mount(m) {
 }
 function layout() {
   const now=shown(), all=[...new Set([...page.modes,...now,...mobile.matches?['Calendar']:[]])]
-  let bar
-  const ratio=(v=now.length>2?34:50)=>{
-    panes.style.setProperty('--split',v+'%')
-    bar?.setAttribute('aria-valuenow',Math.round(v))
+  const cols=[], bars=[], three=now.length>2, key='split:'+page.id
+  const min=()=>least()/panes.clientWidth*100, tight=100-min()*now.length<2
+  const size=(a=page.split||(three?34:50),b=Number(Store.getPref(key)))=>{
+    const first=clamp(a,min(),100-min()*bars.length), sizes=[first,clamp(b||(100-first)/2,min(),100-first-min())]
+    cols.forEach((pane,i)=>{
+      pane.style.flex=bars[i]?'0 1 '+sizes[i]+'%':''
+      bars[i]?.setAttribute('aria-valuenow',Math.round(sizes[i]))
+    })
   }
-  const split=v=>{ ratio(page.split=v); save() }
+  const split=(a,b='')=>{
+    if (a!==page.split) {
+      page.split=a
+      save()
+    }
+    if (three) Store.setPref(key,b)
+    size()
+  }
+  const widths=()=>cols.map(n=>n.offsetWidth/panes.clientWidth*100)
+  const nudge=(was,at,by)=>{
+    const next=[...was]
+    for (let i=by>0?at+1:at,left=Math.abs(by);next[i]&&left>0;i+=Math.sign(by)) {
+      const d=clamp(next[i]-min(),0,left)
+      next[i]-=d
+      next[by>0?at:at+1]+=d
+      left-=d
+    }
+    if (next[0]===was[0]) next[0]=page.split
+    return next
+  }
   for (const pane of [...panes.children]) if (!all.includes(pane.dataset.mode)) close(pane)
   for (const m of all) {
     const pane=[...panes.children].find(n=>n.dataset.mode===m)||mount(m), i=now.indexOf(m)
     pane.hidden=i<0
     pane.style.order=i*2
-    pane.classList.toggle('first',!i&&now.length>1)
+    if (i>=0) cols[i]=pane
+    else pane.style.flex=''
     pane.querySelector('.expand')?.remove()
     if (i>=0&&!mobile.matches&&(solo||now.length>1)) button(pane.firstChild,solo?Minimize2:Maximize2,solo?'Restore layout':'Expand '+m,()=>{
       solo=solo?null:m
       arrive()
     },solo?'expand solo':'expand')
     if (i<1) continue
-    const divider=el(panes,'div',i>1?'divider fixed':'divider')
+    const at=i-1, divider=bars[at]=el(panes,'div',tight?'divider fixed':'divider')
     divider.style.order=i*2-1
-    if (i>1) continue
-    bar=Object.assign(divider,{role:'separator',tabIndex:0,ariaLabel:'Resize panes',ariaOrientation:'vertical',title:'Drag or use the arrow keys to resize · double-click to reset'})
-    divider.ondblclick=()=>split()
+    if (tight) continue
+    Object.assign(divider,{role:'separator',tabIndex:0,ariaLabel:'Resize panes',ariaOrientation:'vertical',title:'Drag or use the arrow keys to resize · double-click to reset'})
+    divider.ondblclick=()=>split(at?page.split:undefined)
     divider.onkeydown=e=>{
       const by={ArrowLeft:-2,ArrowRight:2}[e.key]
       if (!by&&e.key!=='Enter') return
       e.preventDefault()
-      split(by&&clamp(panes.querySelector('.first').offsetWidth/panes.clientWidth*100+by,10,90))
+      by?split(...nudge(widths(),at,by)):divider.ondblclick()
     }
     divider.onpointerdown=e=>{
-      const rect=panes.getBoundingClientRect()
-      drag(e,dx=>ratio(page.split=clamp((e.clientX+dx-rect.left)/rect.width*100,10,90)),save)
+      const was=widths()
+      let next
+      drag(e,dx=>size(...next=nudge(was,at,dx/panes.clientWidth*100)),()=>next&&split(...next))
     }
   }
-  ratio(page.split||undefined)
+  size()
 }
 function arrive() {
   if (!mobile.matches&&!side.contains(document.activeElement)) compact()
@@ -280,7 +309,7 @@ screen.onresize=()=>{
 }
 document.addEventListener('keydown',e=>{
   if (!page||e.isComposing) return
-  const mod=(e.ctrlKey||e.metaKey)&&!e.altKey&&!e.shiftKey, arrow=e.altKey&&!e.ctrlKey&&!e.target.closest?.('.ProseMirror')&&{ArrowUp:-1,ArrowDown:1}[e.key]
+  const mod=(e.ctrlKey||e.metaKey)&&!e.altKey&&!e.shiftKey, arrow=e.altKey&&!e.ctrlKey&&!e.target.closest?.('.ProseMirror,.calendar .refs :is(li,span)')&&{ArrowUp:-1,ArrowDown:1}[e.key]
   const act=mod&&e.key.toLowerCase()==='k'?search:mod&&(e.key==='\\'||e.code==='Backslash')?collapse:mod&&e.key==='.'?quickTask
     :arrow?()=>step(arrow,e.shiftKey):e.key==='F2'&&!configuring?()=>rename(title,page,write)
     :e.key==='Escape'&&configuring&&!e.target.closest('aside,.quick')?()=>openPage(page):null
@@ -297,20 +326,19 @@ Store.init().then(()=>{
   side.hidden=main.hidden=false
   render()
   const later=debounce(refresh,160)
-  let seen
   Store.onChange(ev=>{
     later()
-    const doc=page.id+Store.getDoc(page.id), same=doc===seen
-    seen=doc
     if (!ev.remote) return
-    if (same&&ev.type==='page'&&ev.id===page.id&&!configuring) {
-      for (const pane of [...panes.children]) pane.lastChild?.sync?pane.lastChild.sync():['Tracker','Projects'].includes(pane.dataset.mode)&&close(pane)
-      return arrive()
+    if (ev.type==='page') {
+      if (ev.id!==page.id||configuring) return
+      const ready=Store.pageState(page.id)==='ready', all=[...panes.querySelectorAll('section')], live=all.filter(n=>ready&&n.lastChild.sync||views[n.dataset.mode].shared)
+      for (const n of all) live.includes(n)?n.lastChild.sync():close(n)
+      return live.length<all.length&&arrive()
     }
     if (ev.type==='cal') return $('.calendar')?.sync?.()
     if (ev.type==='overview') theme()
     if (ev.pagesChanged) load()
-    if (ev.pagesChanged||!configuring&&ev.id===page.id) render()
+    if (ev.pagesChanged) render()
   })
   Store.join().then(p=>{
     if (!p) return

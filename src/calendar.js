@@ -2,7 +2,7 @@ import { X, ChevronLeft, ChevronRight } from 'lucide'
 import { $, el, button, field, flash } from './ui'
 import { page, openPage } from './app'
 import { edit, dispose } from './editor'
-import { references, overdue, pattern, token, patch, rewrite, append, taskOn, movable, reschedule } from './dates'
+import { references, overdue, pattern, token, receive, rewrite, append, taskOn, movable, reschedule } from './dates'
 import { pref } from './settings'
 
 let anchor=today(), view=null, level, weekends=false, held
@@ -184,6 +184,8 @@ export function calendar(body) {
   }
   const days=el(grid,'div','days'), panel=monthly&&el(grid,'div','dayPanel')
   const weeks=[], keep=()=>monthly?26:level?5:Math.max(5,Math.ceil(size()*3/(width*64))+2)
+  const long=date=>[MONTH_SHORT[date.getMonth()],date.toLocaleDateString('en',{month:'long'}).slice(3),' '+date.getFullYear()]
+  const say=parts=>{ if (seen!==(seen=parts.join(''))) label.replaceChildren(parts[0],el(null,'i','',parts[1]),parts[2]) }
   let horizontal=false, month=-1, shown=anchor, gliding=0, goal=0, frame=0, seen='', chosen=keyFor(anchor)
   const fit=first=>days.style.setProperty('--weeks',Math.ceil(daysBetween(getWeekStart(first),new Date(first.getFullYear(),first.getMonth()+1,1))/7))
   const open=date=>{ anchor=date; zoomTo(monthly?0:level-1) }
@@ -201,7 +203,7 @@ export function calendar(body) {
   }
   function fillDay(row) {
     const {iso}=row.dataset, area=el(row,'div','entries')
-    overdue(el(area,'details','refs overdue'),iso)
+    overdue(el(area,'details','refs overdue'),iso,()=>keyFor(addDays(today(),hide?[sunday?1:-2,0,0,0,0,0,-1][today().getDay()]:0)))
     references(el(area,'div','refs'),iso,iso,'cal:'+iso)
     const editor=edit(area,Store.getDay(iso),html=>Store.setDay(iso,html))
     area.onclick=e=>{ if (e.target===area) editor.commands.focus('end') }
@@ -210,7 +212,7 @@ export function calendar(body) {
     if (date) {
       anchor=date
       chosen=keyFor(date)
-      for (const cell of days.children) cell.classList.toggle('chosen',cell.dataset.iso===chosen)
+      for (const cell of cells()) cell.classList.toggle('chosen',cell.dataset.iso===chosen)
     }
     dispose(panel)
     panel.replaceChildren()
@@ -220,7 +222,7 @@ export function calendar(body) {
     fillDay(row)
   }
   function makeWeek(monday) {
-    const nodes=[]
+    const nodes=[], box=el(null,'div','span')
     for (let i=0;i<7;i++) {
       const date=addDays(monday,i), iso=keyFor(date)
       if (hide&&weekend(date)) continue
@@ -238,7 +240,8 @@ export function calendar(body) {
       }
       nodes.push(dayRow(date))
     }
-    return {monday,nodes}
+    box.append(...nodes)
+    return {monday,nodes,box}
   }
   const fillWeek=week=>{ if (!monthly) week.nodes.forEach(fillDay) }
   const pos=()=>horizontal?days.scrollLeft:days.scrollTop
@@ -247,7 +250,7 @@ export function calendar(body) {
   const edge=(n,side)=>n.getBoundingClientRect()[side]-days.getBoundingClientRect()[horizontal?'left':'top']+pos()
   const start=n=>edge(n,horizontal?'left':'top')
   const end=n=>edge(n,horizontal?'right':'bottom')
-  const steps=()=>monthly?weeks.map(w=>w.nodes[0]):weeks.flatMap(w=>w.nodes)
+  const cells=()=>days.querySelectorAll('.day'), steps=()=>monthly?weeks.map(w=>w.nodes[0]):weeks.flatMap(w=>w.nodes)
   const total=()=>weeks.length?end(weeks.at(-1).nodes.at(-1)):0
   const dateOf=node=>parseKey(node.dataset.iso)
   function measure() {
@@ -271,22 +274,23 @@ export function calendar(body) {
     fn()
     if (node?.isConnected) setPos(start(node)-offset)
   }
-  function addAfter() {
-    const week=makeWeek(addDays(weeks.at(-1).monday,7))
-    days.append(...week.nodes)
+  function addAfter(monday=addDays(weeks.at(-1).monday,7)) {
+    const week=makeWeek(monday)
+    days.append(week.box)
     weeks.push(week)
     fillWeek(week)
   }
   function addBefore() {
     steady(()=>{
       const week=makeWeek(addDays(weeks[0].monday,-7))
-      days.prepend(...week.nodes)
+      days.prepend(week.box)
       weeks.unshift(week)
       fillWeek(week)
     })
   }
-  function drop(week) {
-    for (const node of week.nodes) { dispose(node); node.remove() }
+  function drop({box}) {
+    dispose(box)
+    box.remove()
   }
   function fill() {
     if (gliding||!size()) return
@@ -306,8 +310,8 @@ export function calendar(body) {
       const thursday=addDays(dateOf(row),3)
       if (thursday.getMonth()!==month) {
         month=thursday.getMonth()
-        for (const cell of days.children) cell.classList.toggle('outside',Number(cell.dataset.month)!==month)
-        label.textContent=thursday.toLocaleDateString('en',{month:'long',year:'numeric'})
+        for (const cell of cells()) cell.classList.toggle('outside',Number(cell.dataset.month)!==month)
+        say(long(thursday))
       }
       if (gliding) return
       view=dateOf(firstVisible())
@@ -318,22 +322,19 @@ export function calendar(body) {
         view=top
         if (anchor<top||anchor>lastDay()) anchor=top
       }
-      const text=caption()
-      if (text!==seen) label.textContent=seen=text
+      say(caption())
     }
     picker.value=keyFor(anchor)
   }
   function caption() {
-    const p=pos(), seen=steps().filter(n=>Math.min(end(n),p+size())-Math.max(start(n),p)>=Math.min(24,end(n)-start(n)-2)).map(dateOf)
-    const [first,last]=[seen[0]||anchor,seen.at(-1)||anchor], name=d=>MONTH_SHORT[d.getMonth()]+' '+d.getDate()
-    const tail=first.getMonth()===last.getMonth()?last.getDate():name(last)
-    return name(first)+(+first===+last?'':' – '+tail)+(last.getFullYear()===today().getFullYear()?'':', '+last.getFullYear())
+    const p=pos(), dates=steps().filter(n=>Math.min(end(n),p+size())-Math.max(start(n),p)>=Math.min(24,end(n)-start(n)-2)).map(dateOf)
+    const [first,last]=[dates[0]||anchor,dates.at(-1)||anchor], year=today().getFullYear(), name=d=>MONTH_SHORT[d.getMonth()]+' '+d.getDate()
+    const tail=+first===+last?'':' – '+(first.getMonth()===last.getMonth()?last.getDate():name(last))
+    return [first,last].some(d=>d.getFullYear()===year)?[name(first)+tail,'','']:[name(first),tail,', '+last.getFullYear()]
   }
   function rebuild(monday) {
     weeks.splice(0).forEach(drop)
-    weeks.push(makeWeek(monday))
-    days.append(...weeks[0].nodes)
-    fillWeek(weeks[0])
+    addAfter(monday)
   }
   function jump(date,smooth) {
     const monday=getWeekStart(date)
@@ -392,12 +393,25 @@ export function calendar(body) {
   }
   days.onkeydown=e=>{
     if (e.key!=='Tab'||e.defaultPrevented||!e.target.matches('.ProseMirror')) return
-    const row=e.target.closest('article')
-    const editor=(e.shiftKey?row.previousSibling:row.nextSibling)?.querySelector('.editor').editor
+    const rows=steps(), {editor}=rows[rows.indexOf(e.target.closest('article'))+(e.shiftKey?-1:1)]?.querySelector('.editor')||{}
     if (!editor) return
     e.preventDefault()
     editor.view.focus()
     editor.commands.focus('end')
+  }
+  body.onkeydown=e=>{
+    const li=e.target.closest('.refs :is(li,span)'), sign={ArrowLeft:-1,ArrowUp:-1,ArrowRight:1,ArrowDown:1}[e.key]
+    if (!sign||!e.altKey||e.ctrlKey||e.metaKey||e.shiftKey||!li?.line||li.closest('.ProseMirror')||!movable(li.line,li.day)) return
+    e.preventDefault()
+    let date=parseKey(li.closest('[data-iso]').dataset.iso)
+    do date=addDays(date,monthly&&/Up|Down/.test(e.key)?sign*7:sign); while (hide&&weekend(date))
+    const {line:{k,id,text},day}=li, inside=panel&&panel.contains(li), iso=keyFor(date)
+    reschedule([[li.line,day]],iso)
+    if (inside) pick(date)
+    const row=days.querySelector('[data-iso="'+iso+'"]')
+    const task=[...(inside?panel:row)?.querySelectorAll('.refs :is(li,span)')||[]].find(n=>n.line?.k===k&&n.line.id===id&&n.line.text===text)
+    if (inside) row?.scrollIntoView({block:'nearest'})
+    ;(task?.querySelector('input,button')||task||row)?.focus()
   }
   days.onscroll=()=>{
     if (reshape()) return
@@ -434,11 +448,7 @@ export function calendar(body) {
     if (now-(body.spun||0)>400&&next!==level) zoomTo(next)
     body.spun=now
   }
-  body.sync=()=>body.querySelectorAll('article').forEach(row=>{
-    const t=el(null,'template')
-    t.innerHTML=Store.getDay(row.dataset.iso)
-    patch(row.querySelector('.entries>.editor').editor,t.content,true)
-  })
+  body.sync=()=>body.querySelectorAll('article').forEach(row=>receive(row.querySelector('.entries>.editor').editor,Store.getDay(row.dataset.iso)))
   days.onwheel=e=>{
     if (!horizontal||e.ctrlKey||Math.abs(e.deltaX)>=Math.abs(e.deltaY)) return
     for (let n=e.target;n&&n!==days;n=n.parentElement) {
@@ -470,7 +480,7 @@ export function calendar(body) {
   rebuild(getWeekStart(view))
   measure()
   jump(view)
-  if (!size()) label.textContent=monthly?first.toLocaleDateString('en',{month:'long',year:'numeric'}):caption()
+  if (!size()) say(monthly?long(first):caption())
   if (panel) pick()
   body.observer.observe(days)
 }

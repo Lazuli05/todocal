@@ -100,7 +100,6 @@ main {display:flex;flex-direction:column;flex:1;min-width:0;position:relative;ov
 main>header {align-items:flex-start;padding-block:calc(7*var(--u));container-type:inline-size}
 .panes {display:flex;flex:1;min-height:0;overflow:hidden}
 .panes>section {flex:1 1 0;min-width:min(23rem,100%);container-type:inline-size;position:relative;animation:appear var(--slow)}
-.panes>.first {flex:0 1 var(--split)}
 .divider {flex:none;width:12px;margin:0 -8px 0 -3px;z-index:3;display:grid;place-items:center;cursor:col-resize;touch-action:none;background:linear-gradient(var(--line) 0 0) 3px 0/1px 100% no-repeat}
 .divider:after {content:'';width:4px;height:var(--s32);margin-right:5px;border-radius:4px;background:var(--ink);opacity:0;transition:opacity var(--fast)}
 .divider:is(:hover,:active,:focus-visible):after {opacity:1}
@@ -207,6 +206,13 @@ figure:not(:hover,.ProseMirror-selectednode) .grip {opacity:0;pointer-events:non
 @keyframes uploading {from {opacity:.65} to {opacity:.35}}
 .grid {--bar:14px;position:relative;margin:.1rem 0 .3rem}
 .tableWrapper {position:relative;overflow:auto;padding:var(--bar) var(--bar) var(--bar) 0}
+@property --before {syntax:'<length>';inherits:false;initial-value:0px}
+@property --after {syntax:'<length>';inherits:false;initial-value:0px}
+@keyframes edges {from {--after:24px} 10%,90% {--before:24px;--after:24px} to {--before:24px}}
+.tableWrapper {mask:linear-gradient(to right,transparent,#000 var(--before),#000 calc(100% - var(--after)),transparent)}
+[data-zoom=week] .entries {mask:linear-gradient(transparent,#000 var(--before),#000 calc(100% - var(--after)),transparent)}
+:root :is(.tableWrapper,[data-zoom=week] .entries) {animation:edges linear!important;animation-timeline:scroll(self inline)!important}
+:root [data-zoom=week] .entries {animation-timeline:scroll(self)!important}
 .layer i {position:absolute;display:grid;place-items:center;min-height:0;padding:0;font:.8rem/1 var(--mono);color:var(--muted);opacity:0;pointer-events:none;touch-action:none;user-select:none;transition:opacity .12s,background .12s}
 :is(.grid:hover,.ProseMirror-focused .grid.on)>* i:not(.drop) {opacity:1;pointer-events:auto}
 .track {background:var(--line);border:solid var(--bg);border-width:2px 1px;border-radius:5px;cursor:grab}
@@ -254,6 +260,7 @@ th {background:var(--panel);text-align:left}
 .month {position:relative;white-space:nowrap;color:var(--fg);font-weight:600;padding:.42rem .55rem;border-radius:.4rem;text-align:center}
 .month:is(:hover,:focus-within) {background:var(--panel)}
 .week .month {min-width:9.4rem}
+.week .month i {font-style:normal}
 .week .today:not(:hover) {background:none}
 .today {margin-left:.4rem;font-size:.88rem}
 article {display:flex;gap:1.25rem;border-bottom:1px solid var(--line);min-height:4.7rem;padding:.55rem 1rem}
@@ -281,12 +288,13 @@ article:is(:hover,:focus-within) .entries>.editor>.ProseMirror>p:last-child:has(
 @container (max-width:30rem) {
   .week {gap:0;font-size:.88rem}
   .week button {padding:.3rem}
-  .week .month {min-width:0;flex:0 1 auto;white-space:normal;line-height:1.15;padding:.2rem}
+  .week .month {min-width:0;flex:0 1 auto;padding:.2rem}
+  .week .month i {display:none}
   .calendarZoom button {padding:.4rem .3rem}
   .calendar article {padding:.5rem .35rem;gap:1rem}
   .week .today {margin:0;padding:.3rem .4rem}
 }
-@container (max-width:25rem) {.week button:not(.today) {display:none}}
+@container (max-width:25rem) {.week button:not(.today) {display:none} .week .month i {display:inline}}
 @container (max-width:21rem) {.week {flex-basis:100%} .week button:not(.today) {display:flex}}
 .whiteboard {position:relative;overflow:clip;outline:none;cursor:grab;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 .whiteboard,.whiteboard * {touch-action:none}
@@ -413,7 +421,7 @@ main>#toast.error {position:static;transform:none;max-width:none;justify-content
   .panes>section>header {min-height:48px;padding:0 4px}
   .panes>section>header:not(:has(.tools>*)) {display:none}
   .week button {padding:4px;min-width:38px}
-  .week .month {display:grid;place-items:center;min-height:42px;white-space:normal;line-height:1.15;padding:4px}
+  .week .month {display:grid;place-items:center;min-height:42px;padding:4px}
   #toast {bottom:calc(72px + env(safe-area-inset-bottom));width:max-content}
   main>#toast.error {width:auto}
   :root:has(.quick) #toast {bottom:190px}
@@ -445,9 +453,10 @@ main>#toast.error {position:static;transform:none;max-width:none;justify-content
 .calendar .days {position:relative;min-height:0;flex:1;overflow:auto;overscroll-behavior:contain;overflow-anchor:none}
 .calendar:not([data-zoom=detail]) .days {scrollbar-width:none}
 .calendar:not([data-zoom=detail]) .days::-webkit-scrollbar {display:none}
-[data-zoom=week] .days {display:grid;grid-auto-rows:calc(100% / var(--days))}
-[data-zoom=week] article {min-height:0;min-width:0;padding:.4rem .75rem;gap:.8rem;align-items:center}
-[data-zoom=week] .entries {max-height:100%;overflow:auto;padding-left:1.1rem;cursor:text}
+.calendar .span {display:contents}
+[data-zoom=week] .span {display:flex;flex-direction:column;min-height:100%}
+[data-zoom=week] article {flex:1 0 auto;min-height:0;min-width:0;padding:.4rem .75rem;gap:.8rem;align-items:flex-start}
+[data-zoom=week] .entries {overflow:auto;padding-left:1.1rem;cursor:text}
 [data-zoom=week] .stamp {align-self:auto;padding:0}
 [data-zoom=week] .stamp strong {font-size:1rem;width:1.8rem;height:1.8rem}
 .monthGrid {flex:1;min-height:0;display:grid;grid-template:2rem minmax(0,1fr) / minmax(0,1fr)}
@@ -464,8 +473,10 @@ main>#toast.error {position:static;transform:none;max-width:none;justify-content
 .previewLines b {position:absolute;bottom:calc(100% + 6px);right:0;color:var(--ink);font-weight:500}
 .previewLines span {display:block;overflow:hidden;text-overflow:ellipsis;padding:0 .25rem;background:var(--soft);color:var(--ink);margin-bottom:2px;border-radius:3px}
 .previewLines .done {color:var(--muted);background:var(--side)}
+.previewLines span:focus-visible {outline:2px solid var(--ink);outline-offset:-2px}
 @container (aspect-ratio > 1/1) {
-  [data-zoom=week] .days {grid-auto-flow:column;grid-template-rows:minmax(0,1fr);grid-auto-columns:calc(100% / var(--days))}
+  [data-zoom=week] .span {display:contents}
+  [data-zoom=week] .days {display:grid;grid-auto-flow:column;grid-template-rows:minmax(0,1fr);grid-auto-columns:calc(100% / var(--days))}
   [data-zoom=week] article {flex-direction:column;align-items:stretch;padding:.55rem .4rem;gap:.5rem;border-right:1px solid var(--line)}
   [data-zoom=week] .entries {min-height:0;padding:0}
 }

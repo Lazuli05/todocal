@@ -45,10 +45,20 @@ class Grid extends TableView {
     this.more(inner,'col')
     this.more(outer,'row')
     this.paint()
-    this.sized=new ResizeObserver(()=>this.layout())
+    let wide
+    this.sized=new ResizeObserver(()=>{
+      this.layout()
+      if (wide&&wide!==this.scroll.clientWidth) this.follow()
+      wide=this.scroll.clientWidth
+    })
     this.sized.observe(this.table)
+    this.sized.observe(this.scroll)
   }
   get start() { return this.getPos()+1 }
+  follow(i) {
+    const cell=active(this.ed)
+    if (cell&&this.table.contains(cell)&&(i==null||cell.cellIndex===i)) show(cell)
+  }
   get zoom() { return this.table.getBoundingClientRect().width/this.table.offsetWidth||1 }
   paint() { widthsOf(this.node).forEach((w,i)=>this.colgroup.children[i].style.cssText=w?'width:'+w+'px':'') }
   update(node) {
@@ -119,6 +129,7 @@ class Grid extends TableView {
         if (!size) return
         this.set(col?'colwidth':'height',c=>old.find(o=>o.pos===c.pos)?.attrs[col?'colwidth':'height'],true)
         this.set(col?'colwidth':'height',value)
+        if (col) this.follow(i)
       })
     }
     edge.ondblclick=()=>{
@@ -175,6 +186,14 @@ class Grid extends TableView {
 }
 
 export const inside=$p=>{ for (let d=$p.depth;d;d--) if ($p.node(d).type.name==='table') return d }
+function active({view,state:{selection:{$headCell,$from}}}) {
+  const d=inside($from)
+  return d?view.nodeDOM($headCell?.pos??$from.before(d+2)):null
+}
+function show(cell) {
+  const box=cell.closest('.tableWrapper'), {offsetLeft:left,offsetWidth:width}=cell
+  box.scrollLeft=Math.min(left-24,Math.max(left+width+24-box.clientWidth,box.scrollLeft))
+}
 const whole=(sel,axis)=>sel instanceof CellSelection&&sel[axis==='col'?'isColSelection':'isRowSelection']()
 function axisOf(sel) {
   const both=['col','row'].filter(axis=>whole(sel,axis))
@@ -221,7 +240,16 @@ function pasteSheet(view,e) {
 export const DataTable=Table.extend({
   addNodeView:()=>({node,editor,getPos})=>new Grid(node,editor,getPos),
   addProseMirrorPlugins() {
-    return [...this.parent(),new Plugin({props:{handlePaste:pasteSheet,decorations:({doc,selection:{$from}})=>{
+    const ed=this.editor
+    return [...this.parent(),new Plugin({view({dom}) {
+      let keyed, was
+      for (const type of ['keydown','pointerdown']) dom.addEventListener(type,()=>keyed=type==='keydown',true)
+      return {update() {
+        const cell=active(ed)
+        if (cell&&cell!==was&&keyed) show(cell)
+        was=cell
+      }}
+    },props:{handlePaste:pasteSheet,decorations:({doc,selection:{$from}})=>{
       const d=inside($from)
       return d&&DecorationSet.create(doc,[Decoration.node($from.before(d),$from.after(d),{class:'on'})])
     }}})]

@@ -312,7 +312,7 @@ test('pasted Markdown is formatted and copies back out the same',async({page:p})
   await k.press('ArrowUp')
   await k.press('Home')
   await k.press('Shift+Control+ArrowRight')
-  expect(await copy(p)).toBe('say ')
+  await expect.poll(()=>copy(p)).toBe('say ')
 })
 test('the selection bar flips under the first line, never covers text and makes links',async({page:p})=>{
   const k=p.keyboard, bar=p.locator('.selectionBar')

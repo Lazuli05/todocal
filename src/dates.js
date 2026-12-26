@@ -164,20 +164,26 @@ function index() {
   return out
 }
 
-export function patch(ed,root,quiet) {
+function patch(ed,root,quiet) {
   const {doc,schema,tr}=ed.state, next=DOMParser.fromSchema(schema).parse(root,{preserveWhitespace:'full'})
   const from=doc.content.findDiffStart(next.content), end=doc.content.findDiffEnd(next.content)
   if (from===null) return
-  const extra=Math.max(0,from-Math.min(end.a,end.b)), selection=tr.selection.toJSON(), {$from}=tr.selection
-  tr.replace(from,end.a+extra,next.slice(from,end.b+extra))
-  if (tr.doc.content.size===doc.content.size) tr.setSelection(Selection.fromJSON(tr.doc,selection))
-  else if ($from.pos>=from&&$from.pos<=end.a+extra) {
+  const extra=Math.max(0,from-Math.min(end.a,end.b)), to=end.a+extra, {selection}=tr
+  tr.replace(from,to,next.slice(from,end.b+extra))
+  const seat=$p=>{
     let at
-    tr.doc.descendants((node,pos)=>{ if (at==null&&node.isTextblock&&node.eq($from.parent)) at=pos+1+$from.parentOffset })
-    if (at) tr.setSelection(TextSelection.create(tr.doc,at))
+    if ($p.pos>=from&&$p.pos<=to) tr.doc.descendants((node,pos)=>{ if (at==null&&node.isTextblock&&node.eq($p.parent)) at=pos+1+$p.parentOffset })
+    return tr.doc.resolve(at??tr.mapping.map($p.pos))
   }
+  if (tr.doc.content.size===doc.content.size) tr.setSelection(Selection.fromJSON(tr.doc,selection.toJSON()))
+  else if (selection instanceof TextSelection) tr.setSelection(TextSelection.between(seat(selection.$anchor),seat(selection.$head)))
   if (quiet) tr.setMeta('addToHistory',false).setMeta('preventUpdate',true)
   ed.view.dispatch(tr)
+}
+export function receive(ed,html) {
+  const t=el(null,'template')
+  t.innerHTML=legacy(html)
+  patch(ed,t.content,true)
 }
 const editor=l=>$(l.date?'[id="day-'+l.date+'"] .editor':l.mode==='Doc'?'.doc[data-key="'+l.p+'"] .editor':l.mode==='Projects'?'.projects [data-id="'+l.id+'"] .editor':'[id="box-'+l.id+'"] .editor')?.editor
 function source(l) {
@@ -281,11 +287,11 @@ export function reveal({p,mode,id,date,text,plain:key}) {
 function paint(root,now,draw) {
   const state=JSON.stringify([names,now])
   if (root.state===state) return
-  const at=[...root.querySelectorAll('input,button,summary')].indexOf(document.activeElement)
+  const stops=()=>[...root.querySelectorAll('input,button,summary,[tabindex]')], at=stops().indexOf(document.activeElement)
   root.state=state
   root.replaceChildren()
   draw()
-  if (at>=0) root.querySelectorAll('input,button,summary')[at]?.focus({preventScroll:true})
+  if (at>=0) stops()[at]?.focus({preventScroll:true})
 }
 function entry(root,l,day,prefix='') {
   const p=pages.find(p=>p.id===l.p), from=l.date?fmtDay(l.date):l.card||p?.name||''
@@ -315,7 +321,7 @@ export function references(root,start,end,skip) {
       if (root.classList.contains('previewLines')) {
         root.parentElement.title=fmtDay(start)+hits.map(l=>'\n'+l.text).join('')
         if (hits.length) el(root,'b','',hits.length)
-        for (const l of hits.slice(0,3)) Object.assign(el(root,'span',l.done?'done':'',l.text),{line:l,day:start})
+        for (const l of hits.slice(0,3)) Object.assign(el(root,'span',l.done?'done':'',l.text),{line:l,day:start,...movable(l,start)&&{tabIndex:0}})
         return
       }
       if (!hits.length&&!skip) el(root,'span','muted','No entries')
@@ -325,18 +331,19 @@ export function references(root,start,end,skip) {
   if (root.isConnected) root.update()
   else queueMicrotask(()=>{ if(root.isConnected) root.update() })
 }
-export function overdue(root,iso) {
+export function overdue(root,iso,host) {
   root.ontoggle=()=>unfolded=root.open
   root.update=()=>{
     const now=keyFor(today()), last=l=>l.dates.reduce((a,[,b])=>b>a?b:a,'')
-    const late=iso!==now?[]:(lines??=index()).filter(l=>l.n>=0&&!l.done&&last(l)<now).sort((a,b)=>last(a).localeCompare(last(b)))
+    const to=host()===now?now:keyFor(near(today(),1,1)), name=to===now?'today':'Monday'
+    const late=![now,host()].includes(iso)?[]:(lines??=index()).filter(l=>l.n>=0&&!l.done&&last(l)<now).sort((a,b)=>last(a).localeCompare(last(b)))
     root.hidden=!late.length
-    paint(root,late,()=>{
+    paint(root,[to,late],()=>{
       if (!late.length) return
       el(root,'summary','',late.length+' overdue')
       root.open=!!unfolded
       for (const l of late) entry(root,l,last(l),l.date?'':fmtDay(last(l))+' · ')
-      button(root,'Move all to today','Move all to today',()=>reschedule(late.map(l=>[l,last(l)]),now))
+      button(root,'Move all to '+name,'Move all to '+name,()=>reschedule(late.map(l=>[l,last(l)]),to))
     })
   }
   root.update()

@@ -128,3 +128,31 @@ test('suggestions insert dates, pages and blocks without stealing typing',async(
   await p.locator('.selectionBar [title="Red text"]').click()
   await expect(doc.locator('h2 span[style]')).toHaveCSS('color','rgb(224, 100, 95)')
 })
+test('a wide table fades at the edge that hides columns and follows the active cell',async({page:p})=>{
+  const k=p.keyboard, wrap=p.locator('.doc .tableWrapper'), cells=p.locator('.doc th')
+  await k.type('| a | b | c |')
+  await k.press('Enter')
+  const fade=()=>wrap.evaluate(n=>['--before','--after'].map(v=>parseFloat(getComputedStyle(n).getPropertyValue(v))))
+  await expect.poll(fade).toEqual([0,0])
+  await p.evaluate(()=>{
+    const cell='<th colwidth="300"><p>x</p></th>'
+    Store.setDoc('planner','<table><tbody><tr>'+cell.repeat(5)+'</tr></tbody></table>')
+    return Store.flushAll()
+  })
+  await p.reload()
+  await expect.poll(fade).toEqual([0,24])
+  const inside=i=>cells.nth(i).evaluate(n=>{ const c=n.getBoundingClientRect(), w=n.closest('.tableWrapper').getBoundingClientRect(); return c.left>=w.left-1&&c.right<=w.right+1 })
+  await cells.first().click()
+  for (let i=1;i<4;i++) {
+    await k.press('Tab')
+    await expect.poll(()=>inside(i)).toBe(true)
+  }
+  await expect.poll(async()=>(await fade())[0]).toBeGreaterThan(20)
+  await k.press('Shift+Tab')
+  await expect.poll(()=>inside(2)).toBe(true)
+  await p.setViewportSize({width:1000,height:700})
+  await expect.poll(()=>inside(2)).toBe(true)
+  await k.press('Tab')
+  await k.press('Tab')
+  await expect.poll(()=>inside(4)).toBe(true)
+})
