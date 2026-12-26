@@ -12,7 +12,7 @@ import { Highlighter, TextQuote, Code, Link, Captions, Trash2, GripVertical, Arr
 import { $, el, button, field, drag, mobile } from './ui'
 import { choose, Reference, dates, links, web } from './dates'
 import { addImages, pickImage, Picture, Uploads } from './images'
-import { DataTable, tableMenu, inside, addTable as table } from './table'
+import { DataTable, sheet, tableMenu, inside, addTable as table } from './table'
 import { Suggest, suggest, starts } from './suggest'
 import { blocks as write, copied, marked, toHtml } from './markdown'
 export { picture, pickImage } from './images'
@@ -139,7 +139,7 @@ const Controls=Extension.create({
     const {schema}=this.editor, {hint}=this.options
     return [new Plugin({props:{
       decorations:s=>decorate(s.doc,hint),
-      clipboardTextSerializer:copied,
+      clipboardTextSerializer:(slice,view)=>sheet(slice,view)||copied(slice),
       clipboardTextParser(text,$at,plain) {
         if (plain||!marked(text,$at.parent.content.size)) return
         const t=el(null,'template')

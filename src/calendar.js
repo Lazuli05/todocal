@@ -184,7 +184,7 @@ export function calendar(body) {
   }
   const days=el(grid,'div','days'), panel=monthly&&el(grid,'div','dayPanel')
   const weeks=[], keep=()=>monthly?26:level?5:Math.max(5,Math.ceil(size()*3/(width*64))+2)
-  let horizontal=false, month=-1, gliding=0, goal=0, frame=0, seen='', chosen=keyFor(anchor)
+  let horizontal=false, month=-1, shown=anchor, gliding=0, goal=0, frame=0, seen='', chosen=keyFor(anchor)
   const fit=first=>days.style.setProperty('--weeks',Math.ceil(daysBetween(getWeekStart(first),new Date(first.getFullYear(),first.getMonth()+1,1))/7))
   const open=date=>{ anchor=date; zoomTo(monthly?0:level-1) }
   function dayRow(date) {
@@ -311,7 +311,8 @@ export function calendar(body) {
       }
       if (gliding) return
       view=dateOf(firstVisible())
-      if (anchor.getMonth()!==month||anchor.getFullYear()!==thursday.getFullYear()) anchor=new Date(thursday.getFullYear(),month,1)
+      shown=new Date(thursday.getFullYear(),month,1)
+      if (!panel.offsetParent&&(anchor<view||anchor>addDays(lastDay(),6))) anchor=shown
     } else {
       if (!gliding) {
         view=top
@@ -366,7 +367,7 @@ export function calendar(body) {
     sync()
   }
   function shift(n) {
-    if (monthly) return openMonth(anchor=new Date(anchor.getFullYear(),anchor.getMonth()+n,1))
+    if (monthly) return openMonth(anchor=new Date(shown.getFullYear(),shown.getMonth()+n,1))
     const top=topDay(), monday=getWeekStart(top)
     const first=steps().find(node=>dateOf(node)>=monday)
     jump(anchor=n<0&&+dateOf(first)===+top?addDays(monday,-7):n<0?monday:addDays(monday,7),true)
@@ -377,6 +378,7 @@ export function calendar(body) {
     const chosenDay=anchor
     if (getComputedStyle(days).getPropertyValue('--weeks')!==rows) jump(view)
     anchor=chosenDay
+    shown=first
     jump(first,true)
   }
   function go(date) {

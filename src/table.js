@@ -180,15 +180,48 @@ function axisOf(sel) {
   const both=['col','row'].filter(axis=>whole(sel,axis))
   return both.includes(picked)?picked:both[0]
 }
+function removeTable(ed) {
+  const {$from}=ed.state.selection, at=$from.before(inside($from)), table=ed.state.doc.nodeAt(at)
+  ed.view.dispatch(closeHistory(ed.state.tr))
+  toast('Table deleted',false,8000,'Undo',()=>{
+    let back=ed.isDestroyed
+    if (!back) ed.state.doc.descendants(n=>{ back||=n.eq(table) })
+    if (!back) ed.chain().focus().insertContentAt(Math.min(at,ed.state.doc.content.size),table.toJSON()).run()
+  })
+  return ed.chain().focus().deleteTable().run()
+}
 function remove(ed,axis) {
-  const rect=selectedRect(ed.state)
-  const all=axis==='col'?rect.right-rect.left===rect.map.width:rect.bottom-rect.top===rect.map.height
-  return ed.chain().focus()[all?'deleteTable':axis==='col'?'deleteColumn':'deleteRow']().run()
+  const rect=selectedRect(ed.state), col=axis==='col'
+  if (col?rect.right-rect.left===rect.map.width:rect.bottom-rect.top===rect.map.height) return removeTable(ed)
+  return ed.chain().focus()[col?'deleteColumn':'deleteRow']().run()
+}
+const quote=text=>/[\t\n"]/.test(text)?'"'+text.replaceAll('"','""')+'"':text
+export function sheet(slice,{state}) {
+  if (!(state.selection instanceof CellSelection)) return ''
+  const rows=[]
+  slice.content.descendants(n=>{
+    if (n.type.name==='tableRow') rows.push(n.children.map(c=>quote(c.textBetween(0,c.content.size,'\n','\n'))).join('\t'))
+    return n.type.name==='table'
+  })
+  return rows.join('\n')
+}
+function pasteSheet(view,e) {
+  const data=e.clipboardData, text=data?.getData('text/plain').replace(/\r\n?/g,'\n').replace(/\n+$/,'')
+  if (!text||data.getData('text/html')||/^\t/.test(text)||view.state.selection.$from.parent.type.spec.code) return false
+  const rows=[[]]
+  for (const [,cell,end] of text.matchAll(/("(?:[^"]|"")*"|[^\t\n]*)(\t|\n|$)/g)) {
+    rows.at(-1).push(cell.replace(/^"([^]*)"$/,(_,text)=>text.replaceAll('""','"')))
+    if (end==='\n') rows.push([])
+    if (!end) break
+  }
+  if (rows[0].length<2||rows.some(r=>r.length!==rows[0].length)) return false
+  const cell=text=>'<td>'+text.split('\n').map(line=>'<p>'+escapeHtml(line)+'</p>').join('')+'</td>'
+  return view.pasteHTML('<table>'+rows.map(r=>'<tr>'+r.map(cell).join('')+'</tr>').join('')+'</table>',new ClipboardEvent('paste',{clipboardData:new DataTransfer()}))
 }
 export const DataTable=Table.extend({
   addNodeView:()=>({node,editor,getPos})=>new Grid(node,editor,getPos),
   addProseMirrorPlugins() {
-    return [...this.parent(),new Plugin({props:{decorations:({doc,selection:{$from}})=>{
+    return [...this.parent(),new Plugin({props:{handlePaste:pasteSheet,decorations:({doc,selection:{$from}})=>{
       const d=inside($from)
       return d&&DecorationSet.create(doc,[Decoration.node($from.before(d),$from.after(d),{class:'on'})])
     }}})]
@@ -230,6 +263,7 @@ export function tableMenu() {
       button(bar,col?BetweenVerticalStart:BetweenHorizontalStart,col?'Insert left':'Insert above',add(false))
       button(bar,col?BetweenVerticalEnd:BetweenHorizontalEnd,col?'Insert right':'Insert below',add(true))
     }
+    if (axis) button(bar,Trash2,'Delete '+name,()=>remove(ed,axis),'danger')
     button(bar,Heading,'Header',()=>ed.commands.toggleHeaderCell())
     for (const [title,color] of Object.entries(fills)) button(bar,'',title,()=>ed.commands.setCellAttribute('background',color),'swatch').style.color=color?color.replace(/[^,]+\)$/,'1)'):'transparent'
     button(bar,TextAlignCenter,'Align',()=>{
@@ -237,8 +271,7 @@ export function tableMenu() {
       ed.commands.setTextAlign(sides[(Math.max(0,now)+1)%3])
     })
     if (ed.can().mergeOrSplit()) button(bar,TableCellsMerge,'Merge or split',()=>ed.commands.mergeOrSplit())
-    if (axis) button(bar,Trash2,'Delete '+name,()=>remove(ed,axis),'danger')
-    button(bar,Grid2x2X,'Delete table',()=>ed.chain().focus().deleteTable().run(),'danger')
+    button(bar,Grid2x2X,'Delete table',()=>removeTable(ed),'danger')
   }
   let current
   return BubbleMenu.extend({name:'tableMenu'}).configure({
@@ -247,7 +280,8 @@ export function tableMenu() {
       const box=current.view.dom.querySelector('.grid.on')?.getBoundingClientRect()
       if (!box||!cells.length) return null
       const left=Math.max(box.left,Math.min(...cells.map(c=>c.left))), right=Math.min(box.right,Math.max(...cells.map(c=>c.right)))
-      return {getBoundingClientRect:()=>new DOMRect(left,box.top,Math.max(0,right-left),box.height)}
+      const near=box.top<48, top=near?Math.min(...cells.map(c=>c.top)):box.top, bottom=near?Math.max(...cells.map(c=>c.bottom)):box.bottom
+      return {getBoundingClientRect:()=>new DOMRect(left,top,Math.max(0,right-left),bottom-top)}
     },
     element:bar,pluginKey:'tableMenu',updateDelay:80,appendTo:()=>document.body,
     shouldShow:({editor,view,state})=>{

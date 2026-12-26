@@ -263,9 +263,9 @@ export function reschedule(list,to) {
 export function reveal({p,mode,id,date,text,plain:key}) {
   if (date) openDate(date)
   else openPage(pages.find(o=>o.id===p?.id),mode)
-  const find=()=>date?$('[id="day-'+date+'"]'):id?$(mode==='Projects'?'.projects [data-id="'+id+'"]':'[id="box-'+id+'"]'):$('section[data-mode="'+mode+'"]')
+  const find=()=>date?$('[id="day-'+date+'"]'):id?$(mode==='Projects'?'.projects .details[data-id="'+id+'"]':'[id="box-'+id+'"]'):$('section[data-mode="'+mode+'"]')
   find()?.reveal?.()
-  if (mode==='Projects'&&find()?.matches('.card:not(.open)')) find().click()
+  if (mode==='Projects'&&!find()) $('.projects .card[data-id="'+id+'"]')?.click()
   const root=find(), shelf=root?.closest('details')
   if (shelf) shelf.open=true
   const seek=()=>[...root?.querySelectorAll('p,h1,h2,h3,h4,h5,h6,pre,figcaption,td,button,span')||[]].find(n=>!n.closest('.refs')&&(key?plain(n)===key:n.textContent.trim()===text))

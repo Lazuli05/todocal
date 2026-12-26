@@ -495,7 +495,7 @@ test('search follows edits, opens a closed card and shows a hidden finished task
   await p.keyboard.press('Control+a')
   await p.keyboard.type('brakes')
   await p.keyboard.press('Enter')
-  await expect(p.locator('.card.open li')).toBeVisible()
+  await expect(p.locator('.projects .details li')).toBeVisible()
   await p.locator('nav [title=Notes]').click()
   await p.locator('nav [title=Focus]').click()
   await expect(p.locator('.card.open li')).toBeHidden()
