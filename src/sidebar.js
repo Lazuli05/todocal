@@ -1,5 +1,6 @@
 import { Plus, Search, Users, Ellipsis, Pencil, Link, CopyPlus, Trash2, CalendarDays, Download } from 'lucide'
 import { $, el, button, field, sortable, download, mobile } from './ui'
+import { rename as retitle } from './list'
 import { views, pages, page, configuring, save, compact, openPage, toggle, arrange, write, heading } from './app'
 import { markdown } from './editor'
 import { plain, reveal } from './dates'
@@ -24,35 +25,17 @@ export const unique=(name,p)=>{
 }
 export function rename(host,p,after) {
   if (host.hidden) return
-  const input=el(null,'input','rename')
-  const finish=keep=>{
-    input.onblur=null
-    input.remove()
-    host.hidden=false
-    const target=pages.find(o=>o.id===p.id), name=input.value.trim()
-    if (keep&&target&&name&&name!==target.name) {
-      target.name=unique(name,target)
-      save()
-      heading()
-    }
+  const form=retitle(host,p.name,name=>{
+    const target=pages.find(o=>o.id===p.id)
+    if (!target) return
+    target.name=unique(name,target)
+    save()
+    heading()
+  },null,key=>{
     sidebar()
-  }
-  input.value=p.name
-  input.maxLength=80
-  input.spellcheck=false
-  input.enterKeyHint='done'
-  input.setAttribute('aria-label','Page name')
-  input.onblur=()=>finish(true)
-  input.onkeydown=e=>{
-    if (e.isComposing||!['Enter','Escape'].includes(e.key)) return
-    e.preventDefault()
-    finish(e.key==='Enter')
-    if (e.key==='Enter') after?.()
-  }
-  host.hidden=true
-  host.before(input)
-  input.focus()
-  input.select()
+    if (key==='Enter') after?.()
+  })
+  Object.assign(form.firstChild,{maxLength:80,ariaLabel:'Page name'})
 }
 export function addPage(name,modes,{doc='',board=[],split}={},at=pages.length) {
   if (pages.length>199) return toast('200 pages is the limit. Delete one first.',true)
@@ -88,7 +71,7 @@ function remove(p) {
     if (doomed?.id!==p.id) return
     clearTimeout(doomed.timer)
     doomed=null
-    const extra=pages.findIndex(o=>o.id===spare.id&&!Store.getDoc(o.id))
+    const extra=pages.findIndex(o=>o.id===spare.id&&!Store.getDoc(o.id)&&Object.keys(views).every(m=>!Store.getItems(o.id,m).length))
     if (extra>=0) pages.splice(extra,1)
     pages.splice(i,0,p)
     save()

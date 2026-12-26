@@ -204,4 +204,16 @@ test.describe('board on a phone',()=>{
     expect(Math.hypot(now[0]-at[0],now[1]-at[1])).toBeLessThan(2)
     await p.screenshot({path:'test-results/board-phone.png'})
   })
+  test('a flick glides only a little further',async({page:p,context})=>{
+    const cdp=await context.newCDPSession(p), touch=(type,...touchPoints)=>cdp.send('Input.dispatchTouchEvent',{type,touchPoints})
+    await openBoard(p,[card('a',40,200)])
+    const from=await middle(p,'a')
+    await touch('touchStart',{x:200,y:300})
+    for (let i=1;i<=6;i++) await touch('touchMove',{x:200,y:300+i*20})
+    await touch('touchEnd')
+    await p.waitForTimeout(900)
+    const gone=(await middle(p,'a'))[1]-from[1]
+    expect(gone).toBeGreaterThan(105)
+    expect(gone).toBeLessThan(245)
+  })
 })

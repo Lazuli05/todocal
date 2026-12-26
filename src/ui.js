@@ -30,50 +30,121 @@ export function drag(e, move, end=()=>{}) {
     end()
   }
 }
+export function flip(root,change,from) {
+  const nodes=()=>[...root.querySelectorAll('[data-id]:not(.details)')]
+  const before={...Object.fromEntries(nodes().map(n=>[n.dataset.id,n.getBoundingClientRect()])),...from}
+  nodes().forEach(n=>n.flip?.cancel())
+  change()
+  if (document.documentElement.matches('.still')) return
+  for (const n of nodes()) {
+    const a=before[n.dataset.id], b=n.getBoundingClientRect(), up=n.parentElement.closest('[data-id]')?.shift||[0,0]
+    n.shift=a&&b.width?[a.left-b.left,a.top-b.top]:up
+    const [x,y]=n.shift.map((v,i)=>v-up[i])
+    if (x||y) n.flip=n.animate([{transform:'translate('+x+'px,'+y+'px)'},{transform:'none'}],{duration:200,easing:'cubic-bezier(.2,.7,.3,1)'})
+  }
+}
+export let lifted
+document.addEventListener('touchmove',e=>{ if (lifted&&e.cancelable) e.preventDefault() },{passive:false})
+export function lift(e,handle,root,item,zone,axis) {
+  if (e.button||!e.isPrimary||lifted||e.target.closest('input,.editor,.rename,.rowActions')) return
+  const {id}=handle.closest('[data-id]').dataset, touch=e.pointerType==='touch'
+  const stop=new AbortController(), listen=(type,fn,capture)=>addEventListener(type,fn,{signal:stop.signal,capture})
+  const find=()=>root()?.querySelector(item+'[data-id="'+id+'"]')
+  let {clientX:x,clientY:y}=e, ghost, box, own, over, place
+  function start() {
+    if (!handle.isConnected) return end()
+    lifted=true
+    box=handle.getBoundingClientRect()
+    own=find().getBoundingClientRect()
+    ghost=handle.cloneNode(true)
+    ghost.classList.add('ghost')
+    Object.assign(ghost.style,{left:box.left+'px',top:box.top+'px',width:box.width+'px',height:box.height+'px'})
+    ;(root().closest('aside')||document.body).append(ghost)
+    getSelection().removeAllRanges()
+    if (touch) navigator.vibrate?.(10)
+    step()
+  }
+  function step() {
+    if (!ghost) return
+    const node=find(), body=root()
+    if (!node) return end()
+    node.classList.add('lifted')
+    body.classList.add('dragging')
+    const r=body.getBoundingClientRect(), edge=Math.min(56,r.height/5)
+    if (axis) [x,y]=axis==='x'?[clamp(x,r.left+1,r.right-1),e.clientY]:[e.clientX,clamp(y,r.top+1,r.bottom-1)]
+    ghost.style.transform='translate('+(x-e.clientX)+'px,'+(y-e.clientY)+'px) scale(1.02)'
+    body.scrollTop+=Math.round((Math.min(0,y-r.top-edge)+Math.max(0,y-r.bottom+edge))/4)
+    const under=document.elementFromPoint(x,y), hit=body.contains(under)?under:null, target=hit?.closest(item), area=zone?hit?.closest(zone):hit&&body
+    if (area&&area!==place) over=null
+    if (area) place=area
+    const list=area?.querySelector(':scope>.cards')||area
+    if (!hit&&place) {
+      place=over=null
+      return body.draw(),requestAnimationFrame(step)
+    }
+    if (area?.matches('details')) area.open=true
+    if (target&&target!==node&&target.flip?.playState!=='running') {
+      const t=target.getBoundingClientRect()
+      const after=axis==='x'||t.width<list.clientWidth*.7?x>t.left+t.width/2:y>t.top+t.height/2
+      const next=after?target.nextElementSibling:target
+      over=target.dataset.id
+      if (next!==node&&(node.parentNode!==list||next!==node.nextElementSibling)) flip(body,()=>list.insertBefore(node,next))
+    } else if (!target&&area&&!area.contains(node)) flip(body,()=>list.append(node))
+    body.hover?.(node,over)
+    requestAnimationFrame(step)
+  }
+  function end(done) {
+    clearTimeout(timer)
+    stop.abort()
+    if (done) step()
+    if (!ghost) return
+    const {left,top}=ghost.getBoundingClientRect(), body=root(), node=find()
+    ghost.remove()
+    ghost=lifted=null
+    addEventListener('click',mute,true)
+    setTimeout(()=>removeEventListener('click',mute,true))
+    body?.classList.remove('dragging')
+    const from={[id]:{left:left+own.left-box.left,top:top+own.top-box.top}}
+    if (done&&node&&place) body.drop(node,from,over,Math.hypot(x-e.clientX,y-e.clientY)>9)
+    else body?.draw(from)
+  }
+  const mute=ev=>{ ev.stopPropagation(); ev.preventDefault() }
+  const timer=touch&&setTimeout(start,260)
+  listen('pointermove',ev=>{
+    if (ev.pointerId!==e.pointerId) return
+    x=ev.clientX
+    y=ev.clientY
+    if (!ghost&&Math.hypot(x-e.clientX,y-e.clientY)>(touch?9:5)) touch?end():start()
+  })
+  listen('pointerup',ev=>{ if (ev.pointerId===e.pointerId) end(true) })
+  listen('pointercancel',ev=>{ if (ev.pointerId===e.pointerId) end() })
+  listen('keydown',ev=>{ if (ghost&&ev.key==='Escape') { mute(ev); end() } },true)
+  listen('contextmenu',ev=>{ if (touch) ev.preventDefault() })
+}
 export function sortable(list,axis,done,hold=()=>{}) {
-  const [side,length,client,scroll]=axis==='x'?['left','width','clientX','scrollLeft']:['top','height','clientY','scrollTop']
-  let armed
-  list.addEventListener('touchmove',e=>{ if (armed) e.preventDefault() },{passive:false})
+  const nodes=()=>[...list.querySelectorAll('.sort')]
+  let order
   list.addEventListener('pointerdown',e=>{
     const item=e.target.closest('.sort')
-    if (!item||e.button||!e.isPrimary||e.target.closest('input,.rowActions')) return
-    const items=[...list.querySelectorAll('.sort')], from=items.indexOf(item), start=list[scroll], ended=new AbortController(), {signal}=ended
-    const lift=()=>{ armed=true; item.classList.add('held') }
-    const timer=e.pointerType==='mouse'?armed=false:setTimeout(()=>{ lift(); navigator.vibrate?.(10) },350)
-    let rects, to=from
-    addEventListener('pointermove',ev=>{
-      if (!rects) {
-        const far=Math.hypot(ev.clientX-e.clientX,ev.clientY-e.clientY)>6
-        if (!far) return
-        if (timer&&!armed) return end()
-        rects=items.map(n=>n.getBoundingClientRect())
-        list.classList.add('sorting')
-        lift()
-      }
-      const area=list.getBoundingClientRect(), edge=ev[client]-area[side]
-      if (axis==='y') list[scroll]+=edge<32?-9:edge>area[length]-32?9:0
-      const by=ev[client]-e[client]+list[scroll]-start, own=rects[from], middle=r=>r[side]+r[length]/2
-      const passed=rects.map((r,i)=>i>from?own[side]+own[length]+by>middle(r):i<from&&own[side]+by<middle(r))
-      to=from+passed.reduce((n,on,i)=>n+(on?i>from?1:-1:0),0)
-      items.forEach((n,i)=>n.style.translate=(v=>axis==='x'?v+'px':'0 '+v+'px')(i===from?by:passed[i]?(i>from?-1:1)*(own[length]+4):0))
-    },{signal})
-    const end=ev=>{
-      ended.abort()
-      clearTimeout(timer)
-      list.classList.remove('sorting')
-      item.classList.remove('held')
-      items.forEach(n=>n.style.translate='')
-      if (armed) {
-        const quiet=e=>{ e.stopPropagation(); e.preventDefault() }
-        list.addEventListener('click',quiet,{capture:true,once:true})
-        setTimeout(()=>list.removeEventListener('click',quiet,true))
-        if (ev?.type==='pointerup') to!==from?done(from,to):rects||hold(item)
-      }
-      armed=false
-    }
-    addEventListener('pointerup',end,{signal})
-    addEventListener('pointercancel',end,{signal})
+    if (!item||lifted) return
+    order=nodes().map(n=>n.dataset.id||=n.title)
+    lift(e,item,()=>list,'.sort',null,axis)
   })
+  list.draw=from=>flip(list,()=>{
+    const now=nodes().sort((a,b)=>order.indexOf(a.dataset.id)-order.indexOf(b.dataset.id))
+    now.forEach(n=>n.classList.remove('lifted'))
+    nodes()[0]?.before(...now)
+  },from)
+  list.drop=(node,from,over,moved)=>{
+    const was=order.indexOf(node.dataset.id), to=nodes().indexOf(node)
+    node.classList.remove('lifted')
+    flip(list,()=>to!==was?done(was,to):moved||hold(node),from)
+  }
+}
+export function pickFiles(accept,run,multiple=false) {
+  const input=el(null,'input')
+  Object.assign(input,{type:'file',accept,multiple,onchange:()=>run([...input.files])})
+  input.click()
 }
 export function field(parent,type,value,change) {
   const input = el(parent,'input')

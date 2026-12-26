@@ -1,7 +1,7 @@
 import { Trash2, ChevronUp, LayoutList, Activity } from 'lucide'
-import { el, button, field, mobile } from './ui'
+import { $, el, button, field, lift, mobile } from './ui'
 import { edit, dispose } from './editor'
-import { view, rename, adder, swatches, reorder, lift } from './list'
+import { view, rename, adder, starter, swatches, reorder } from './list'
 import { tick } from './tracker'
 
 const parse=text=>{
@@ -14,6 +14,10 @@ const day=n=>keyFor(addDays(today(),n))
 const work=(c,on)=>{
   const others=daysOf(c).filter(d=>d!==day(0))
   c.days=on?[...others,day(0)].slice(-60):others
+}
+const shelve=c=>{
+  if (c.left?.day!==day(0)) c.left={day:day(0),slot:c.slot,focus:c.focus}
+  delete c.focus
 }
 export function projects(body,tools,pageId) {
   const {state,items,change,update,add,remove,draw}=view(body,pageId,'Projects',build)
@@ -29,10 +33,7 @@ export function projects(body,tools,pageId) {
     change(list=>{
       const it=list.find(i=>i.id===id), full=list.filter(c=>c!==it&&c.slot===slot&&active(c)).map(c=>c.id)
       const out=kind==='focus'?evict(full,parse(s.name).room,over):[]
-      for (const c of list) if (c===it?moved&&active(c):out.includes(c.id)) {
-        if (c.left?.day!==day(0)) c.left={day:day(0),slot:c.slot,focus:c.focus}
-        delete c.focus
-      }
+      list.filter(c=>c===it?moved&&active(c):out.includes(c.id)).forEach(shelve)
       if (kind==='focus') it.focus??=it.left?.day===day(0)&&it.left.slot===slot?it.left.focus:day(0)
       else delete it.focus
       if (kind==='done') it.done??=day(0)
@@ -69,9 +70,9 @@ export function projects(body,tools,pageId) {
     const title=button(node,c.title,'Shift+arrows reorder, 1–9 focus in a slot, 0 back to the shelf',()=>show(open?null:c.id),'name')
     title.dataset.key='card '+c.id
     title.setAttribute('aria-expanded',open)
-    const meta=el(node,'small'), recent=focused||open?el(node,'div','recent'):null
+    const meta=el(node,'div','meta'), info=el(meta,'small'), recent=focused||open?el(node,'div','recent'):null
     for (let i=recent?13:-1;i>=0;i--) el(recent,'i').dataset.day=day(-i)
-    const worked=recent&&button(recent,Activity,'Worked on it today',()=>{
+    const worked=recent&&button(meta,Activity,'Worked on it today',()=>{
       const on=!daysOf(c).includes(day(0))
       save(it=>work(it,on))
       tick(pageId,c.title,on)
@@ -88,18 +89,19 @@ export function projects(body,tools,pageId) {
       worked?.setAttribute('aria-pressed',days.includes(day(0)))
       for (const d of recent?.querySelectorAll('i')||[]) d.classList.toggle('on',days.includes(d.dataset.day))
       recent?.classList.toggle('quiet',!recent.querySelector('.on'))
-      meta.textContent=[
+      info.textContent=[
         c.done&&'finished '+relDay(c.done),
         zone==='shelf'&&slotOf(c)&&parse(slotOf(c).name).label,
         focused&&'day '+(daysBetween(parseKey(c.focus),today())+1),
         !c.done&&!focused&&last&&'worked '+relDay(last),
         total&&ticked+'/'+total
       ].filter(Boolean).join(' · ')
+      meta.hidden=!recent&&!info.textContent
     }
     paint()
     if (open) details(list.closest('.slot')||node,c,zone,save)
     node.onclick=e=>{ if (!e.target.closest('button')) show(open?null:c.id) }
-    node.onpointerdown=e=>lift(e,'.projects','.card','.zone')
+    node.onpointerdown=e=>lift(e,node,()=>$('.projects'),'.card','.zone')
     node.onkeydown=e=>{
       const step={ArrowLeft:-1,ArrowUp:-1,ArrowRight:1,ArrowDown:1}[e.key], slot=slots[e.key-1]
       if (e.ctrlKey||e.altKey||e.metaKey||!step&&!/^\d$/.test(e.key)) return
@@ -127,7 +129,7 @@ export function projects(body,tools,pageId) {
     const editor=edit(text,c.html||'',html=>{
       if (bare(html)===last) return
       last=bare(html)
-      save(it=>{ it.html=html; work(it,true) })
+      save(it=>it.html=html)
     })
     let last=bare(editor.getHTML())
     editor.on('selectionUpdate',()=>state.at=editor.state.selection.from)
@@ -146,14 +148,25 @@ export function projects(body,tools,pageId) {
     })
     button(row,Trash2,'Delete card',()=>remove(c.id),'danger')
   }
+  function resize(s,old) {
+    const {name}=s, extra=items().filter(c=>c.slot===s.id&&active(c)).slice(parse(name).room).map(c=>c.id)
+    if (name===old) return
+    update(s.id,it=>it.name=old)
+    change(list=>{
+      const it=list.find(i=>i.id===s.id)
+      if (it) it.name=name
+      list.filter(c=>extra.includes(c.id)).forEach(shelve)
+    },extra.length?extra.length+(extra.length>1?' cards':' card')+' moved to the shelf':'')
+    setTimeout(draw)
+  }
   function slot(parent,s,fill) {
     const {label,room}=parse(s.name), old=s.name, box=el(parent,'div','slot zone'), head=el(box,'div','heading')
     box.dataset.id=s.id
     box.dataset.room=room
-    const name=button(head,label,'Rename, or drag to reorder',()=>rename(name,s.name,v=>update(s.id,it=>it.name=s.name=v),()=>remove(s.id),()=>s.name!==old&&setTimeout(draw)),'name')
+    const name=button(head,label,'Rename, or drag to reorder',()=>rename(name,s.name,v=>update(s.id,it=>it.name=s.name=v),()=>remove(s.id),()=>resize(s,old)),'name')
     name.dataset.key='slot '+s.id
     name.setAttribute('aria-label','Rename '+label)
-    head.onpointerdown=e=>lift(e,'.projects','.slot','.slots')
+    head.onpointerdown=e=>lift(e,head,()=>$('.projects'),'.slot','.slots')
     const count=fill(box,'focus '+s.id)
     if (room>1) el(head,'small','',count+'/'+room)
     if (count<room) adder(box,'into '+s.id,count?'Add a card':'Add or drag in',title=>add({type:'card',title,slot:s.id,focus:day(0)}))
@@ -169,9 +182,10 @@ export function projects(body,tools,pageId) {
       own.forEach(c=>card(list,c))
       return own.length
     }
+    if (!all.length) starter(body,'Focus on a few projects','A slot holds what you work on now, or more with a number, like Creative 2. Other projects wait on the shelf.',['Physical','Creative 2','Learning'],name=>add({type:'slot',name}),'slot')
     const focus=el(body,'div','slots')
     for (const s of slots) slot(focus,s,fill)
-    adder(focus,'slot',slots.length?'Add a slot':'Name a focus slot, like Physical or Creative 2',name=>add({type:'slot',name}))
+    adder(focus,'slot',slots.length?'Add a slot':'Name a focus slot',name=>add({type:'slot',name}))
     const shelf=el(body,'div','heading')
     el(shelf,'strong','','Shelf')
     adder(shelf,'card',cards.length?'Add a card':'Add a card, like Climbing',title=>add({type:'card',title}))

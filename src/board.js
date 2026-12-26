@@ -1,10 +1,10 @@
 import { Type, ImagePlus, MoveUpRight, Undo2, Redo2, Minus, Plus, Fullscreen, Trash2, Crop, Captions, Copy, BringToFront, SendToBack, Palette, Check, X, RotateCcw } from 'lucide'
-import { el, button, json } from './ui'
+import { el, button, json, pickFiles } from './ui'
 import { edit, dispose } from './editor'
 import { swatches } from './list'
 import { camera } from './camera'
 import { clipboard } from './clip'
-import { history, record, travel, equal } from './history'
+import { history, record, travel, offer, equal } from './history'
 import { snapping } from './snap'
 import { caption, whole, cropped } from './photo'
 import { upright, touches, bounds, free, edge, joined, exit, resized } from './shapes'
@@ -232,8 +232,7 @@ export function board(body,tools,pageId) {
     select([])
     list.forEach(b=>boxes.has(b.item.id)&&remove(b))
     const entry=done()
-    if (!entry) return
-    toast(list.length>1?list.length+' items deleted':'Item deleted',false,8000,'Undo',()=>travel(false,pageId,entry))
+    if (entry) offer(list.length>1?list.length+' items deleted':'Item deleted',pageId,entry)
   }
   function insert(list,dx=0,dy=0) {
     if (boxes.size+list.length>500) return toast('A board holds up to 500 items.',true)
@@ -548,11 +547,7 @@ export function board(body,tools,pageId) {
 
   const tool=(icon,title,run)=>button(bar,icon,title,()=>{ body.focus({preventScroll:true}); run() })
   tool(Type,'Text box',()=>text())
-  tool(ImagePlus,'Add image',()=>{
-    const f=el(null,'input')
-    Object.assign(f,{type:'file',accept:'image/*',multiple:true,onchange:()=>images([...f.files])})
-    f.click()
-  })
+  tool(ImagePlus,'Add image',()=>pickFiles('image/*',images,true))
   const arrow=tool(MoveUpRight,'Arrow',()=>selection.length===1&&selection[0].item.type!=='arrow'?spring(selection[0]):arm(!drawing))
   const undoing=tool(Undo2,'Undo',()=>travel()), redoing=tool(Redo2,'Redo',()=>travel(true))
   tool(Minus,'Zoom out',()=>zoom(eye.z/1.2))
