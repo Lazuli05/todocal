@@ -2,7 +2,7 @@ import { Node, Extension } from '@tiptap/core'
 import { Plugin, PluginKey, TextSelection } from '@tiptap/pm/state'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
 import { insertPoint } from '@tiptap/pm/transform'
-import { el, drag } from './ui'
+import { el, drag, pickFiles } from './ui'
 
 export async function picture(file) {
   try {
@@ -17,13 +17,7 @@ export async function picture(file) {
     }
   } catch { toast('Could not read that image.',true) }
 }
-export function pickImage(add) {
-  const f=el(null,'input')
-  f.type='file'
-  f.accept='image/*'
-  f.onchange=()=>add(f.files[0])
-  f.click()
-}
+export const pickImage=add=>pickFiles('image/*',([file])=>add(file))
 const uploads=new PluginKey('uploads'), previews=new Map()
 let queue=Promise.resolve()
 function spot(tr,pos) {

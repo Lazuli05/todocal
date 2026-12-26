@@ -33,7 +33,7 @@ export function theme() {
   $('meta[name=theme-color]').content=getComputedStyle(root).getPropertyValue('--side')
 }
 const shortcuts=[
-  ['Ctrl K','Search pages and notes'],['Ctrl .','Add a task'],['Ctrl \\','Show or hide the sidebar'],['Alt ↑ / ↓','Move the block or list item · outside text, previous or next page · with Shift, move the page'],['F2','Rename the page'],
+  ['Ctrl K','Search pages and notes'],['Ctrl .','Add a task'],['Ctrl \\','Show or hide the sidebar'],['Alt ↑ / ↓','Move the block or list item · outside text, previous or next page · with Shift, move the page'],['Alt + arrows','On a calendar task, move it to another day'],['F2','Rename the page'],
   ['#  ##  ###','Heading · click its chevron to fold'],['-  []  1.','Lists · press Space after a marker'],['---','Divider followed by Space'],['**bold**  *italic*  ~~strike~~','Wrap text to format'],['Backspace','Undo a shortcut immediately'],['Enter twice','Leave a list'],['Esc','Clear typing styles or exit a table'],['Ctrl B / I / U','Bold, italic, underline'],['Ctrl S','Strikethrough selection or current line'],['Ctrl Enter','Check a task · fold a heading'],['Ctrl V','Pasted Markdown is formatted · with Shift, plain text'],['Tab / Shift Tab','Indent lists or move between cells and days'],['@today  @fri  @mon-fri','Link a line to dates in this week'],['@!2027-01-01','Countdown to a date'],['@@today  @@mon-fri','Show live entries · Space to finish'],['<Page name>','Link to a page'],['/','Insert a block at the start of a line'],['| a | b |  |||','Table'],['==text==','Highlight'],['Ctrl + scroll','Zoom the board · scroll or hold Space and drag to pan'],['Shift + drag','Select several board items']
 ]
 export function settings(body) {
