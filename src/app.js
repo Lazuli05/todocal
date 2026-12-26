@@ -165,21 +165,18 @@ function mount(m) {
 }
 function layout() {
   const now=shown(), all=[...new Set([...page.modes,...now,...mobile.matches?['Calendar']:[]])]
-  const cols=[], bars=[], three=now.length>2, key='split:'+page.id
+  const cols=[], bars=[], three=now.length>2
   const min=()=>least()/panes.clientWidth*100, tight=100-min()*now.length<2
-  const size=(a=page.split||(three?34:50),b=Number(Store.getPref(key)))=>{
+  const size=(a=page.split||(three?34:50),b=page.split2)=>{
     const first=clamp(a,min(),100-min()*bars.length), sizes=[first,clamp(b||(100-first)/2,min(),100-first-min())]
     cols.forEach((pane,i)=>{
       pane.style.flex=bars[i]?'0 1 '+sizes[i]+'%':''
       bars[i]?.setAttribute('aria-valuenow',Math.round(sizes[i]))
     })
   }
-  const split=(a,b='')=>{
-    if (a!==page.split) {
-      page.split=a
-      save()
-    }
-    if (three) Store.setPref(key,b)
+  const split=(a,b)=>{
+    Object.assign(page,{split:a},three&&{split2:b})
+    save()
     size()
   }
   const widths=()=>cols.map(n=>n.offsetWidth/panes.clientWidth*100)

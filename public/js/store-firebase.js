@@ -73,12 +73,13 @@ const Store = (() => {
     return "Changes couldn't be saved (" + (code || "error") + "). Retrying on your next edit.";
   }
 
-  function cleanPageMeta({ id, name, modes, split }) {
+  function cleanPageMeta({ id, name, modes, split, split2 }) {
     const base = modes.filter((m) => BASE_VIEWS.includes(m));
     return {
       id, name, modes: base.length ? base : ["Doc"],
       ...(base.length < modes.length && { views: modes }),
-      ...(split != null && { split })
+      ...(split != null && { split }),
+      ...(split2 != null && { split2 })
     };
   }
 
