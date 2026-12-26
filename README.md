@@ -92,7 +92,10 @@ firebase deploy
 | `src/settings.js` | Theme and settings |
 | `src/ui.js` | Small DOM helpers shared by every view |
 | `dev/` | Demo server and the in-browser store used by it and the tests |
-| `src/editor.js` | TipTap rich-text editor, Markdown shortcuts, foldable headings, tables, and WebP image handling |
+| `src/editor.js` | TipTap rich-text editor, Markdown shortcuts and foldable headings |
+| `src/table.js` | Tables edited in place: handles, resizing, reordering and the cell strip |
+| `src/images.js` | Image paste, drop, upload placeholders and WebP compression |
+| `src/suggest.js` | Inline suggestion list behind `@`, `/` and `<` |
 | `src/dates.js` | Inline `@date`, `@!countdown`, `@@query`, and `<Page>` token engine and cross-page reference scanner |
 | `src/board.js` | Infinite pan-and-zoom whiteboard canvas (text boxes, croppable images, arrows) |
 | `public/index.html` | App entry point, Firebase Auth & Firestore bootstrap |

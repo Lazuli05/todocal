@@ -1,4 +1,4 @@
-import { Editor, Extension, Node, InputRule } from '@tiptap/core'
+import { Editor, Extension, Mark, InputRule, markInputRule } from '@tiptap/core'
 import StarterKit from '@tiptap/starter-kit'
 import { TaskList, TaskItem } from '@tiptap/extension-list'
 import { TableKit } from '@tiptap/extension-table'
@@ -8,59 +8,20 @@ import { BubbleMenu } from '@tiptap/extension-bubble-menu'
 import { Plugin, TextSelection } from '@tiptap/pm/state'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
 import { Bold, Italic, Underline, Strikethrough, List, ListOrdered, ListChecks, AlignCenter, AlignLeft, AlignRight, ImagePlus, Table2, AtSign, RemoveFormatting, Minus, ChevronRight, Heading1, Heading2, Heading3, Palette, Undo2, Redo2, Ellipsis } from 'lucide'
-import { el, button, field, dialog, drag, mobile } from './ui'
-import { choose, Reference } from './dates'
+import { Highlighter, TextQuote, Code } from 'lucide'
+import { el, button, mobile } from './ui'
+import { choose, Reference, dates, links } from './dates'
+import { addImages, pickImage, Picture, Uploads } from './images'
+import { DataTable, tableMenu, inside, addTable as table } from './table'
+import { Suggest, suggest, starts } from './suggest'
+export { picture, pickImage } from './images'
 
-export async function picture(file) {
-  try {
-    const img=await createImageBitmap(file)
-    const c=el(null,'canvas')
-    for (let s=Math.min(1,2200/Math.max(img.width,img.height));s*img.width>=1;s*=.75) {
-      c.width=Math.round(img.width*s)
-      c.height=Math.max(1,Math.round(img.height*s))
-      c.getContext('2d').drawImage(img,0,0,c.width,c.height)
-      const blob=await new Promise(resolve=>c.toBlob(resolve,'image/webp',.87))
-      if (blob.size<=MAX_IMAGE_BYTES) { img.close(); return await uploadImage(blob) }
-    }
-  } catch { toast('Could not read that image.',true) }
-}
-export function pickImage(add) {
-  const f=el(null,'input')
-  f.type='file'
-  f.accept='image/*'
-  f.onchange=()=>add(f.files[0])
-  f.click()
-}
-const Picture=Node.create({
-  name:'picture',group:'block',atom:true,draggable:true,
-  addAttributes:()=>({source:{default:null},size:{default:65},align:{default:'center'}}),
-  parseHTML:()=>[{tag:'figure[source]'}],
-  renderHTML:({HTMLAttributes})=>['figure',HTMLAttributes],
-  addNodeView:()=>({node,editor,getPos})=>{
-    const dom=el(null,'figure')
-    dom.contentEditable='false'
-    const frame=el(dom,'span','frame')
-    const img=el(frame,'img')
-    img.alt='Loading image…'
-    imageUrl(node.attrs.source).then(url=>{ if(url) img.src=url; img.alt='Image unavailable' })
-    function apply(n) {
-      grip.style.left=n.attrs.align==='right'?'-4px':''
-      dom.style.textAlign=n.attrs.align
-      frame.style.width=clamp(+n.attrs.size,8,100)+'%'
-    }
-    const grip=el(frame,'i','grip')
-    apply(node)
-    grip.onpointerdown=e=>{
-      const start=frame.offsetWidth
-      let width=start/dom.clientWidth*100
-      drag(e,dx=>{
-        const factor=dom.style.textAlign==='center'?2:dom.style.textAlign==='right'?-1:1
-        width=clamp((start+dx*factor)/dom.clientWidth*100,8,100)
-        frame.style.width=width+'%'
-      },()=>editor.chain().setNodeSelection(getPos()).updateAttributes('picture',{size:width}).run())
-    }
-    return {dom,update(n){ if(n.type!==node.type||n.attrs.source!==node.attrs.source) return false; apply(n); return true },ignoreMutation:()=>true,stopEvent:e=>e.target===grip}
-  }
+const Highlight=Mark.create({
+  name:'highlight',
+  parseHTML:()=>[{tag:'mark'}],
+  renderHTML:()=>['mark',0],
+  addInputRules() { return [markInputRule({find:/(?:^|\s)(==(?![\s=])([^=]+)(?<!\s)==)$/,type:this.type})] },
+  addKeyboardShortcuts() { return {'Mod-Shift-h':()=>this.editor.commands.toggleMark('highlight')} }
 })
 function folds(doc) {
   const set=[]
@@ -135,7 +96,8 @@ const Controls=Extension.create({
         const {state}=ed, {$from}=state.selection
         for (let i=$from.depth;i;i--) if ($from.node(i).type.name==='table') {
           const pos=$from.after(i)
-          const tr=state.tr.insert(pos,state.schema.nodes.paragraph.create())
+          const tr=state.tr
+          if (!state.doc.resolve(pos).nodeAfter?.isTextblock) tr.insert(pos,state.schema.nodes.paragraph.create())
           ed.view.dispatch(tr.setSelection(TextSelection.create(tr.doc,pos+1)).scrollIntoView())
           return true
         }
@@ -185,26 +147,35 @@ function legacy(html) {
   }
   return t.innerHTML
 }
-function chooseColor(ed) {
-  const d=dialog('Text color')
-  field(d,'color',ed.getAttributes('textStyle').color||'#639afb',v=>ed.commands.setColor(v))
-  button(d,'Default','Default',()=>{ d.close(); ed.chain().focus().unsetColor().run() })
-}
+const colors={Default:null,Blue:'#639afb',Green:'#45a86b',Yellow:'#c99a2e',Red:'#e0645f',Purple:'#a573f5'}
+const paint=color=>c=>color?c.setColor(color):c.unsetColor()
+const chooseColor=ed=>suggest(ed,Object.entries(colors).map(([name,color])=>({name,color,run:paint(color)})))
+const blocks=[
+  ...[Heading1,Heading2,Heading3].map((icon,i)=>[icon,'Heading '+(i+1),'h'+(i+1),c=>c.setHeading({level:i+1})]),
+  [ListChecks,'Checklist','todo task',c=>c.toggleTaskList()],[List,'Bullets','list',c=>c.toggleBulletList()],[ListOrdered,'Numbered','list',c=>c.toggleOrderedList()],
+  [Table2,'Table','grid',c=>c.insertTable({rows:3,cols:3,withHeaderRow:false})],[ImagePlus,'Image','picture photo',(c,ed)=>pickImage(ed.insertImage)],
+  [Minus,'Divider','line',c=>c.setHorizontalRule()],[TextQuote,'Quote','',c=>c.toggleBlockquote()],[Code,'Code','',c=>c.toggleCodeBlock()],[AtSign,'Date','page link',c=>c.insertContent('@')]
+].map(([icon,name,keys,run])=>({icon,name,keys,run}))
+const commands={find:/^\/([\w ]*)$/,items:([,q],{selection:{$from}})=>blocks.filter(b=>starts(b.name+' '+b.keys,q.toLowerCase())&&!(b.name==='Table'&&inside($from)))}
 const selectionActions=[
   [Bold,'Bold','toggleBold','bold'],[Italic,'Italic','toggleItalic','italic'],[Underline,'Underline','toggleUnderline','underline'],[Strikethrough,'Strike','toggleStrike','strike'],
-  [Palette,'Text color',chooseColor],[RemoveFormatting,'Clear formatting','unsetAllMarks']
+  [Highlighter,'Highlight',ed=>ed.chain().focus().toggleMark('highlight').run(),'highlight'],
+  ...Object.entries(colors).map(([name,color])=>[color||'var(--fg)',name+' text',ed=>paint(color)(ed.chain().focus()).run()]),
+  [RemoveFormatting,'Clear formatting','unsetAllMarks']
 ]
 function selectionBar(editor) {
   const bar=el(null,'div','selectionBar')
   bar.setAttribute('role','toolbar')
   bar.setAttribute('aria-label','Format selection')
   for (const [icon,title,cmd,mark] of selectionActions) {
-    const b=button(bar,icon,title,()=>{
+    const swatch=typeof icon==='string'
+    const b=button(bar,swatch?'':icon,title,()=>{
       const ed=editor()
       if (typeof cmd==='string') ed.chain().focus()[cmd]().run()
       else cmd(ed)
     })
     b.onmousedown=e=>e.preventDefault()
+    if (swatch) Object.assign(b,{className:'swatch'}).style.color=icon
     if (mark) b.dataset.mark=mark
   }
   bar.update=ed=>bar.querySelectorAll('[data-mark]').forEach(b=>b.classList.toggle('active',ed.isActive(b.dataset.mark)))
@@ -217,35 +188,17 @@ export function edit(parent,html,save) {
   const host=el(parent,'div','editor')
   const tools=parent.closest('section').querySelector('.tools')
   const activate=({editor})=>{ tools.editor=editor; tools.update?.() }
-  async function insert(file) {
-    const source=await picture(file)
-    if (source&&!ed.isDestroyed) ed.chain().focus().insertContent({type:'picture',attrs:{source}}).run()
-  }
   const bar=mobile.matches?null:selectionBar(()=>ed)
   const floatingBar=bar?[BubbleMenu.configure({element:bar,appendTo:()=>document.body,shouldShow:hasSelectedText,options:{strategy:'fixed',placement:'top',offset:8,flip:true,shift:{padding:8}}})]:[]
   const ed=host.editor=new Editor({
     element:host,content:legacy(html),
-    extensions:[StarterKit.configure({heading:{levels:[1,2,3,4,5,6]},link:false}),TaskList,TaskItem.configure({nested:true}),TextAlign.configure({types:['heading','paragraph']}),TextStyle,Color,TableKit.configure({table:{resizable:true,cellMinWidth:42}}),Picture,Reference,Controls,...floatingBar],
-    enableInputRules:['bold','italic','strike','code','heading','bulletList','orderedList','taskItem','blockquote','codeBlock','reference','controls'],
+    extensions:[StarterKit.configure({heading:{levels:[1,2,3,4,5,6]},link:false}),TaskList,TaskItem.configure({nested:true}),TextAlign.configure({types:['heading','paragraph']}),TextStyle,Color,TableKit.configure({table:false}),DataTable,tableMenu(),Picture,Uploads,Reference,Highlight,Suggest.configure({sources:[commands,dates,links]}),Controls,...floatingBar],
+    enableInputRules:['bold','italic','strike','code','heading','bulletList','orderedList','taskItem','blockquote','codeBlock','reference','controls','highlight','table'],
     onUpdate:({editor})=>save(editor.getHTML()),
     onFocus:activate,onTransaction:({editor})=>{ if(tools.editor===editor) tools.update?.(); bar?.update(editor) },
-    editorProps:{
-      attributes:{spellcheck:'false'},
-      handlePaste(view,e) {
-        const file=Array.from(e.clipboardData.files).find(f=>f.type.startsWith('image/'))
-        if (file) { insert(file); return true }
-        return false
-      },
-      handleDrop(view,e) {
-        const file=e.dataTransfer.files[0]
-        if (!file?.type.startsWith('image/')) return false
-        ed.commands.setTextSelection(view.posAtCoords({left:e.clientX,top:e.clientY})?.pos??view.state.selection.from)
-        insert(file)
-        return true
-      }
-    }
+    editorProps:{attributes:{spellcheck:'false'}}
   })
-  ed.insertImage=insert
+  ed.insertImage=file=>addImages(ed,[file])
   if (mobile.matches) host.addEventListener('change',e=>{
     const item=e.target.closest('li[data-checked]')
     if (!item||e.target.type!=='checkbox') return
@@ -260,20 +213,6 @@ export function edit(parent,html,save) {
 }
 export function dispose(root) {
   root.querySelectorAll('.editor').forEach(h=>h.editor.destroy())
-}
-function table(ed) {
-  if (!ed.isActive('table')) return ed.chain().focus().insertTable({rows:3,cols:3,withHeaderRow:false}).run()
-  const d=dialog('Table')
-  const actions=el(d,'div','choices')
-  for (const [title,command] of Object.entries({'Row above':'addRowBefore','Row below':'addRowAfter','Column left':'addColumnBefore','Column right':'addColumnAfter','Merge / split':'mergeOrSplit','Header row':'toggleHeaderRow','Delete row':'deleteRow','Delete column':'deleteColumn','Delete table':'deleteTable'})) {
-    button(actions,title,title,()=>{ d.close(); ed.chain().focus()[command]().run() },title.startsWith('Delete')?'danger':'')
-  }
-  el(d,'p','muted','Drag column borders to resize. Select several cells to merge or format them together.')
-  const row=el(d,'div','choices')
-  const set=(k,v)=>ed.commands.setCellAttribute(k,v)
-  field(el(row,'label','','Fill '),'color','#639afb',v=>set('background',v))
-  button(row,'Clear fill','Clear fill',()=>set('background',null))
-  Object.assign(field(el(row,'label','','Height '),'number',ed.getAttributes('tableCell').height||'',v=>set('height',v?clamp(+v,20,1200):null)),{min:20,max:1200})
 }
 export function toolbar(tools) {
   const actions=[
