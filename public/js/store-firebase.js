@@ -1,6 +1,8 @@
 "use strict";
 
 const LEGACY_COLLS = ["kv2", "kv"];
+const BASE_VIEWS = ["Doc", "Calendar", "Whiteboard"];
+const VIEWS = [...BASE_VIEWS, "Tracker", "Projects"];
 
 const joinLink = new URLSearchParams(location.search).get("share");
 if (joinLink) {
@@ -71,7 +73,12 @@ const Store = (() => {
   }
 
   function cleanPageMeta({ id, name, modes, split }) {
-    return split == null ? { id, name, modes } : { id, name, modes, split };
+    const base = modes.filter((m) => BASE_VIEWS.includes(m));
+    return {
+      id, name, modes: base.length ? base : ["Doc"],
+      ...(base.length < modes.length && { views: modes }),
+      ...(split != null && { split })
+    };
   }
 
   function stableJson(v) {
@@ -334,7 +341,7 @@ const Store = (() => {
     flushAll,
     isIdle,
     synced: () => live.size === 3,
-    getPages: () => overview.pages,
+    getPages: () => overview.pages.map(({ views, ...p }) => ({ ...p, modes: views || p.modes })),
     seedPages(pages) { overview.pages = pages.map(cleanPageMeta); },
     setPages(pages) {
       overview.pages = pages.map(cleanPageMeta);
@@ -368,7 +375,7 @@ const Store = (() => {
         const { name, modes } = (await fb.api.getDoc(pageRef(id))).data().share;
         Local.set("join", "");
         watchGuestPages();
-        const known = ["Doc", "Calendar", "Whiteboard"].filter((m) => modes?.includes(m)).slice(0, 2);
+        const known = VIEWS.filter((m) => modes?.includes(m)).slice(0, 2);
         return { id, name: String(name || "Shared page").slice(0, 80), modes: known.length ? known : ["Doc"] };
       } catch (e) {
         if (e?.code === "unavailable") {
@@ -394,12 +401,13 @@ const Store = (() => {
       noteDroppedImages(prev, doc);
       editPage(id, { doc });
     },
-    getBoard: (id) => pagesMap.get(id)?.board || [],
-    setBoard(id, items) {
-      const prev = JSON.stringify(this.getBoard(id)), next = forPage(id, JSON.stringify(items));
+    getItems: (id, view = "Whiteboard") => (pagesMap.get(id)?.board || []).filter((i) => (i.view || "Whiteboard") === view),
+    setItems(id, items, view = "Whiteboard") {
+      const own = this.getItems(id, view), prev = JSON.stringify(own), next = forPage(id, JSON.stringify(items));
       if (prev === next) return;
       noteDroppedImages(prev, next);
-      editPage(id, { board: JSON.parse(next) });
+      const others = (pagesMap.get(id)?.board || []).filter((i) => !own.includes(i));
+      editPage(id, { board: [...others, ...JSON.parse(next)] });
     },
     deletePage(id) {
       if (isGuest(id) || !pagesMap.has(id)) return;
@@ -593,9 +601,4 @@ async function signOutNow() {
   const fb = Store.fb();
   if (fb) await fb.api.signOut(fb.auth);
   location.reload();
-}
-
-async function switchToOldVersion() {
-  await settle();
-  location.href = "/old/";
 }

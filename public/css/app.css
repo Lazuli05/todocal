@@ -160,7 +160,7 @@ dt {font-family:var(--mono)}
 .signin-box {display:grid;gap:.95rem;text-align:center}
 .signin-title {font:600 1.55rem var(--mono);margin:.7rem}
 #google-btn {width:100%}
-.signin-or,.link-btn,#signin-label {color:var(--muted);font-size:.92rem}
+.signin-or,#signin-label {color:var(--muted);font-size:.92rem}
 #toast {position:fixed;bottom:1rem;left:50%;transform:translateX(-50%);z-index:20;padding:1rem}
 #toast.error,#signin-msg.error {color:var(--danger)}
 .dock {display:none}

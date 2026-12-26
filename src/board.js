@@ -1,13 +1,13 @@
 import { Type, ImagePlus, MoveUpRight, Minus, Plus, Trash2, Crop, Captions, Copy, GripHorizontal, Scaling } from 'lucide'
-import { el, button, field, drag, dialog, json } from './app'
+import { el, button, field, drag, dialog, json } from './ui'
 import { edit, dispose, pickImage, picture, toolbar } from './editor'
 
 export function board(body,tools,pageId) {
-  const items=Store.getBoard(pageId).map(i=>({...i}))
+  const items=Store.getItems(pageId).map(i=>({...i}))
   const world=el(body,'div','world')
   const camera=json(Local.get(pageId+':camera'),{x:0,y:0,z:1})
   let selected, top=Math.max(0,...items.map(i=>i.z||0))
-  const save=()=>Store.setBoard(pageId,items)
+  const save=()=>Store.setItems(pageId,items)
   const remember=()=>Local.set(pageId+':camera',JSON.stringify(camera))
   const point=(x,y)=>({x:(x-camera.x)/camera.z,y:(y-camera.y)/camera.z})
   const center=()=>point(body.clientWidth/2,body.clientHeight/2)

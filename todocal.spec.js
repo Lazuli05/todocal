@@ -1,6 +1,5 @@
 const { test, expect } = require('@playwright/test')
-const fs = require('fs')
-test.use({channel:'msedge'})
+const { serve } = require('./dev/server')
 const visible=(p,selector)=>p.locator('.calendar .days').evaluate((d,selector)=>{
   const box=d.getBoundingClientRect()
   const nodes=[...d.querySelectorAll(selector)].filter(n=>{
@@ -12,44 +11,8 @@ const visible=(p,selector)=>p.locator('.calendar .days').evaluate((d,selector)=>
 test.beforeEach(async ({page})=>{
   page.on('pageerror',e=>{ throw e })
   await page.route('**/*',route=>{
-    const path=new URL(route.request().url()).pathname
-    if (path==='/') return route.fulfill({contentType:'text/html',body:fs.readFileSync('public/index.html','utf8').split('<script type="module">')[0]})
-    if (path.endsWith('store-firebase.js')) return route.fulfill({contentType:'text/javascript',body:fs.readFileSync('public/new/js/store-firebase.js','utf8')+`
-      window.fbResolve({uid:'test',api:{
-        doc:(a,b,c,coll,id)=>typeof b==='string'?{coll:c==='test'?coll:c+'/'+coll,id}:{coll:a.coll,id:crypto.randomUUID().replaceAll('-','')},
-        collection:(db,user,uid,coll)=>({coll}),
-        serverTimestamp:()=>0,
-        getDocs:async({coll})=>{
-          if (localStorage.getItem('failReads')) throw {code:'unavailable'}
-          if (coll==='kv2') return Object.keys(localStorage).filter(id=>id.startsWith('v2:')).map(id=>({id,data:()=>({v:localStorage.getItem(id)})}))
-          return []
-        },
-        onSnapshot:(ref,opts,fn)=>{
-          (window.watchers??={})[ref.id||ref.coll]=fn
-          if (ref.id) {
-            const raw=localStorage.getItem('fb:'+ref.coll+':'+ref.id)
-            return fn({metadata:{},exists:()=>raw!==null,data:()=>raw?JSON.parse(raw):undefined})
-          }
-          const prefix='fb:'+ref.coll+':'
-          const docs=Object.keys(localStorage).filter(k=>k.startsWith(prefix)).map(k=>({id:k.slice(prefix.length),data:()=>JSON.parse(localStorage.getItem(k))}))
-          return fn({metadata:{},docs,docChanges:()=>[]})
-        },
-        setDoc:async(ref,v,opts)=>{if(v.members&&JSON.parse(localStorage.getItem('fb:'+ref.coll+':'+ref.id))?.share.token!==v.members.test) throw {code:'permission-denied'};const k='fb:'+ref.coll+':'+ref.id;localStorage.setItem(k,JSON.stringify({...opts?.merge&&JSON.parse(localStorage.getItem(k)),...v}));if(window.hang) await new Promise(()=>{})},
-        deleteDoc:async(ref)=>localStorage.removeItem(ref.coll==='img'?ref.id:'fb:'+ref.coll+':'+ref.id),
-        increment:n=>n,
-        writeBatch:()=>{const ops=[];return {
-          set:(ref,v)=>ops.push(()=>localStorage.setItem(ref.coll==='img'?ref.id:'fb:'+ref.coll+':'+ref.id,JSON.stringify(v))),
-          delete:(ref)=>ops.push(()=>localStorage.removeItem(ref.coll==='img'?ref.id:'fb:'+ref.coll+':'+ref.id)),
-          commit:async()=>ops.forEach(f=>f())
-        }},
-        getDoc:async(ref)=>{
-          const raw=localStorage.getItem(ref.coll==='img'?ref.id:'fb:'+ref.coll+':'+ref.id)
-          return {exists:()=>raw!==null,data:()=>raw?JSON.parse(raw):undefined}
-        }
-      }})
-    `})
-    if (path==='/old/') return route.fulfill({path:'public/old/index.html'})
-    if (path.startsWith('/new/')) return route.fulfill({path:'public'+path})
+    const page=serve(new URL(route.request().url()).pathname)
+    if (page) return route.fulfill(page)
     return route.abort()
   })
   await page.goto('http://localhost/')
@@ -453,15 +416,6 @@ test('calendar zoom buttons stay under the pointer',async({page:p})=>{
   }
 })
 
-test('Settings opens the old version and home always opens the new one',async({page:p})=>{
-  await p.locator('footer [title="Settings"]').click()
-  await p.getByTitle('Use the old version').click()
-  await expect(p).toHaveURL('http://localhost/old/')
-  await p.evaluate(()=>localStorage.setItem('todocal:version','old'))
-  await p.goto('http://localhost/')
-  await expect(p.locator('.calendarZoom')).toBeVisible()
-})
-
 test('delete a divider from either side without changing nearby text',async({page:p})=>{
   const k=p.keyboard, doc=p.locator('.doc .ProseMirror'), hr=doc.locator('hr')
   await k.type('Above')
@@ -667,4 +621,17 @@ test('Tab moves between day cards in every zoom level',async({page:p})=>{
     for (let i=0;i<9;i++) await p.keyboard.press('Shift+Tab')
     expect(await focused()).toBe(start)
   }
+})
+test('new views are stored so that the current version still opens the page',async({page:p})=>{
+  await p.evaluate(()=>{
+    Store.setItems('planner',[{id:'a',type:'text',x:0,y:0,w:9,h:9}])
+    Store.setItems('planner',[{id:'b',view:'Tracker'}],'Tracker')
+    Store.setItems('planner',[],'Whiteboard')
+    Store.setPages([{id:'planner',name:'Notes',modes:['Tracker','Doc']},{id:'x',name:'X',modes:['Projects']}])
+    return Store.flushAll()
+  })
+  const saved=await p.evaluate(()=>['meta:overview','pages:planner'].map(k=>JSON.parse(localStorage.getItem('fb:'+k))))
+  expect(saved[0].pages).toEqual([{id:'planner',name:'Notes',modes:['Doc'],views:['Tracker','Doc']},{id:'x',name:'X',modes:['Doc'],views:['Projects']}])
+  expect(saved[1].board).toEqual([{id:'b',view:'Tracker'}])
+  expect(await p.evaluate(()=>Store.getPages().map(p=>p.modes))).toEqual([['Tracker','Doc'],['Projects']])
 })

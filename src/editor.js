@@ -8,7 +8,7 @@ import { BubbleMenu } from '@tiptap/extension-bubble-menu'
 import { Plugin, TextSelection } from '@tiptap/pm/state'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
 import { Bold, Italic, Underline, Strikethrough, List, ListOrdered, ListChecks, AlignCenter, AlignLeft, AlignRight, ImagePlus, Table2, AtSign, RemoveFormatting, Minus, ChevronRight, Heading1, Heading2, Heading3, Palette, Undo2, Redo2, Ellipsis } from 'lucide'
-import { el, button, field, dialog, drag, mobile } from './app'
+import { el, button, field, dialog, drag, mobile } from './ui'
 import { choose, Reference } from './dates'
 
 export async function picture(file) {

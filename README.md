@@ -70,7 +70,8 @@ Requires [Node.js](https://nodejs.org/) (and the [Firebase CLI](https://firebase
 git clone https://github.com/Lazuli05/todocal.git
 cd todocal
 npm install
-npm run build      # bundles src/app.js -> public/new/js/app.js via esbuild
+npm run build      # bundles src/app.js -> public/js/app.js via esbuild
+npm run dev        # demo at http://localhost:4173 with an in-browser store, no sign-in
 npm test           # builds and runs Playwright end-to-end tests
 ```
 
@@ -86,13 +87,16 @@ firebase deploy
 
 | Path | Description |
 |---|---|
-| `src/app.js` | Main application shell, sidebar/page config, split layouts, calendar views, theme & settings |
+| `src/app.js` | Application shell: view registry, sidebar, page setup and split layouts |
+| `src/calendar.js` | Detail, week and month calendar, quick task |
+| `src/settings.js` | Theme and settings |
+| `src/ui.js` | Small DOM helpers shared by every view |
+| `dev/` | Demo server and the in-browser store used by it and the tests |
 | `src/editor.js` | TipTap rich-text editor, Markdown shortcuts, foldable headings, tables, and WebP image handling |
 | `src/dates.js` | Inline `@date`, `@!countdown`, `@@query`, and `<Page>` token engine and cross-page reference scanner |
 | `src/board.js` | Infinite pan-and-zoom whiteboard canvas (text boxes, croppable images, arrows) |
 | `public/index.html` | App entry point, Firebase Auth & Firestore bootstrap |
-| `public/new/` | Stylesheet, core utilities, Firestore sync layer (`store-firebase.js`), and bundled JS output |
-| `public/old/` | Legacy v1 archive kept accessible from Settings |
+| `public/css`, `public/js` | Stylesheet, core utilities, Firestore sync layer (`store-firebase.js`), and bundled JS output |
 | `firestore.rules` | Verified-email Firestore security rules for owners and shared-page members |
 | `todocal.spec.js` | End-to-end Playwright test suite |
 

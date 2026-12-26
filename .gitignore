@@ -3,3 +3,6 @@
 node_modules/
 prototype/
 test-results/
+public/js/app.js
+public/js/app.js.LEGAL.txt
+playwright-report/

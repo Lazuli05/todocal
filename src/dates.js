@@ -1,5 +1,7 @@
 import { Node, InputRule } from '@tiptap/core'
-import { pages, openDate, openPage, json, el, button, field, dialog } from './app'
+import { pages, openPage } from './app'
+import { openDate } from './calendar'
+import { json, el, button, field, dialog } from './ui'
 
 function day(word) {
   if (/^\d{4}-\d\d-\d\d$/.test(word)) return keyFor(parseKey(word))===word ? parseKey(word) : null
@@ -118,7 +120,7 @@ function index() {
   names=current
   for (const p of pages) {
     out.push(...scan('doc:'+p.id,Store.getDoc(p.id),p,'Doc'))
-    const boardItems=Store.getBoard(p.id)
+    const boardItems=Store.getItems(p.id)
     if (boardItems.length) out.push(...scan('board:'+p.id,JSON.stringify(boardItems),p,'Whiteboard'))
   }
   for (const iso of Store.dayKeys()) out.push(...scan('cal:'+iso,Store.getDay(iso),null,null,iso))

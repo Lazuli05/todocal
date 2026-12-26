@@ -1,7 +1,9 @@
 {
   "hosting": {
     "public": "public",
+    "predeploy": "npm run build",
     "ignore": ["firebase.json", "**/.*"],
+    "redirects": [{ "source": "/@(old|new){,/**}", "destination": "/", "type": 302 }],
     "headers": [
       {
         "source": "**",

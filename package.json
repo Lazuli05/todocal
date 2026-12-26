@@ -13,7 +13,8 @@
     "lucide": "^1.91.0"
   },
   "scripts": {
-    "build": "esbuild src/app.js --bundle --minify --legal-comments=external --outfile=public/new/js/app.js",
+    "dev": "npm run build && node dev/server.js",
+    "build": "esbuild src/app.js --bundle --minify --legal-comments=external --outfile=public/js/app.js",
     "test": "npm run build && playwright test"
   }
 }
