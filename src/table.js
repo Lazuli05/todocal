@@ -40,7 +40,7 @@ class Grid extends TableView {
     const layer=parent=>Object.assign(el(parent,'div','layer'),{contentEditable:'false'})
     const inner=layer(this.scroll), outer=layer(this.dom)
     this.col={edges:el(inner,'div'),handles:el(inner,'div')}
-    this.row={edges:el(inner,'div'),handles:el(outer,'div')}
+    this.row={edges:el(outer,'div'),handles:el(outer,'div')}
     this.drop=el(inner,'i','drop')
     this.more(inner,'col')
     this.more(outer,'row')
@@ -51,6 +51,7 @@ class Grid extends TableView {
       if (wide&&wide!==this.scroll.clientWidth) this.follow()
       wide=this.scroll.clientWidth
     })
+    this.scroll.onscroll=()=>this.fade()
     this.sized.observe(this.table)
     this.sized.observe(this.scroll)
   }
@@ -60,7 +61,11 @@ class Grid extends TableView {
     if (cell&&this.table.contains(cell)&&(i==null||cell.cellIndex===i)) show(cell)
   }
   get zoom() { return this.table.getBoundingClientRect().width/this.table.offsetWidth||1 }
-  paint() { widthsOf(this.node).forEach((w,i)=>this.colgroup.children[i].style.cssText=w?'width:'+w+'px':'') }
+  paint() {
+    const widths=widthsOf(this.node)
+    widths.forEach((w,i)=>this.colgroup.children[i].style.cssText=w?'width:'+w+'px':'')
+    if (!widths.every(Boolean)) this.table.style.minWidth='calc('+widths.reduce((sum,w)=>sum+w,0)+'px + '+widths.filter(w=>!w).length+'*(10ch + 1rem))'
+  }
   update(node) {
     if (!super.update(node)) return false
     this.paint()
@@ -79,11 +84,17 @@ class Grid extends TableView {
     for (let i=1;i<=map.width;i++) x[i]??=x[i-1]+9
     return {col:x,row:y}
   }
+  fade() {
+    const {style,scrollLeft:x,scrollWidth,clientWidth}=this.scroll
+    style.setProperty('--before',clamp(x,0,24)+'px')
+    style.setProperty('--after',clamp(scrollWidth-clientWidth-x,0,24)+'px')
+  }
   layout() {
     if (!this.table.offsetWidth||this.table.rows.length!==this.node.childCount) return
     this.at=this.ends()
     this.dom.style.setProperty('--w',this.table.offsetWidth+'px')
     this.dom.style.setProperty('--h',this.table.offsetHeight+'px')
+    this.fade()
     for (const axis of ['col','row']) {
       const at=this.at[axis], {handles,edges}=this[axis]
       while (handles.children.length>=at.length) { handles.lastChild.remove(); edges.lastChild.remove() }

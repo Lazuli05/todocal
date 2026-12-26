@@ -1,11 +1,11 @@
-import { Editor, Extension, Mark, InputRule, markInputRule, getSchema, posToDOMRect } from '@tiptap/core'
+import { Editor, Extension, Mark, InputRule, markInputRule, getHTMLFromFragment, getSchema, posToDOMRect } from '@tiptap/core'
 import StarterKit from '@tiptap/starter-kit'
 import { TaskList, TaskItem } from '@tiptap/extension-list'
 import { TableKit } from '@tiptap/extension-table'
 import TextAlign from '@tiptap/extension-text-align'
 import { Color, TextStyle } from '@tiptap/extension-text-style'
 import { Plugin, TextSelection, NodeSelection } from '@tiptap/pm/state'
-import { DOMParser as Reader, Slice } from '@tiptap/pm/model'
+import { DOMParser as Reader, Fragment, Slice } from '@tiptap/pm/model'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
 import { Bold, Italic, Underline, Strikethrough, List, ListOrdered, ListChecks, AlignCenter, AlignLeft, AlignRight, ImagePlus, Table2, AtSign, RemoveFormatting, Minus, Plus, ChevronRight, Heading1, Heading2, Heading3, Palette, Undo2, Redo2, Ellipsis } from 'lucide'
 import { Highlighter, TextQuote, Code, Link, Captions, Trash2, GripVertical, ArrowUp, ArrowDown } from 'lucide'
@@ -14,7 +14,7 @@ import { choose, Reference, dates, links, web } from './dates'
 import { addImages, pickImage, Picture, Uploads } from './images'
 import { DataTable, sheet, tableMenu, inside, addTable as table } from './table'
 import { Suggest, suggest, starts } from './suggest'
-import { blocks as write, copied, marked, toHtml } from './markdown'
+import { blocks as write, copied, marked, tidy, toHtml } from './markdown'
 export { picture, pickImage } from './images'
 
 const Highlight=Mark.create({
@@ -111,7 +111,7 @@ function decorate(doc,hint) {
   const set=[]
   if (hint&&doc.childCount===1&&doc.firstChild.type.name==='paragraph'&&!doc.firstChild.content.size) set.push(Decoration.node(0,2,{'data-hint':hint}))
   for (const {node,from,to} of units(doc)) {
-    doc.nodesBetween(from,to,(n,pos)=>{ if (pos>from) set.push(Decoration.node(pos,pos+n.nodeSize,{class:'folded'})); return false })
+    if (to>from+node.nodeSize) doc.nodesBetween(from,to,(n,pos)=>{ if (pos>from) set.push(Decoration.node(pos,pos+n.nodeSize,{class:'folded'})); return false })
     if (node.type.name==='heading') set.push(Decoration.widget(from+1,(view,getPos)=>{
       const b=button(null,ChevronRight,node.attrs.closed?'Expand section':'Fold section',()=>{
         const p=getPos()-1
@@ -121,7 +121,7 @@ function decorate(doc,hint) {
       b.contentEditable='false'
       b.onmousedown=e=>e.preventDefault()
       return b
-    },{side:-1,stopEvent:()=>true}))
+    },{side:-1,key:'fold'+node.attrs.closed,stopEvent:()=>true}))
   }
   return DecorationSet.create(doc,set)
 }
@@ -146,7 +146,15 @@ const Controls=Extension.create({
         t.innerHTML=toHtml(text)
         return Slice.maxOpen(Reader.fromSchema(schema).parse(t.content,{preserveWhitespace:true}).content,true)
       },
-      handlePaste:(view,e)=>e.clipboardData.types.includes('vscode-editor-data')&&marked(e.clipboardData.getData('text/plain'))&&view.pasteText(e.clipboardData.getData('text/plain'),e)
+      transformPastedHTML:tidy,
+      handlePaste(view,e) {
+        const {selection:{$from,$to,empty},schema,tr}=view.state, url=e.clipboardData.getData('text/plain').trim(), name=$from.parent.textBetween($from.parentOffset,$to.parentOffset)
+        if (!empty&&$from.sameParent($to)&&!$from.parent.type.spec.code&&/^https?:\/\/\S+$/.test(url)&&name.trim()&&!web(name)) {
+          view.dispatch(tr.replaceSelectionWith(schema.nodes.reference.create({kind:'url',url,name}),false))
+          return true
+        }
+        return e.clipboardData.types.includes('vscode-editor-data')&&marked(e.clipboardData.getData('text/plain'))&&view.pasteText(e.clipboardData.getData('text/plain'),e)
+      }
     }})]
   },
   addInputRules:()=>[new InputRule({find:/^---\s$/,handler:({state,range})=>{
@@ -363,6 +371,7 @@ function current() {
 export const sync=()=>document.querySelectorAll('.tools').forEach(t=>t.update?.())
 const base=[StarterKit.configure({heading:{levels:[1,2,3,4,5,6]},link:false}),TaskList,TaskItem.configure({nested:true}),TextAlign.configure({types:['heading','paragraph']}),TextStyle,Color,TableKit.configure({table:false}),DataTable,Picture,Reference,Highlight]
 let schema
+const written=new WeakMap()
 export function markdown(html) {
   const t=el(null,'template')
   t.innerHTML=legacy(html)
@@ -377,7 +386,7 @@ export function edit(parent,html,save,hint) {
     extensions:[...base,tableMenu(),Uploads,Suggest.configure({sources:[commands,dates,links]}),Controls.configure({hint})],
     enableInputRules:['bold','italic','strike','code','heading','bulletList','orderedList','taskItem','blockquote','codeBlock','reference','controls','highlight','table'],
     enablePasteRules:false,
-    onUpdate:({editor})=>save(editor.getHTML()),
+    onUpdate:({editor:{state,schema}})=>save(state.doc.children.map(n=>written.get(n)??written.set(n,getHTMLFromFragment(Fragment.from(n),schema)).get(n)).join('')),
     onFocus:()=>{ activate(); place() },onBlur:()=>setTimeout(place),onTransaction:({transaction:t})=>{ if (last===host&&!t.getMeta('blur')) { sync(); place() } },onDestroy:()=>last===host&&bar.remove(),
     editorProps:{attributes:{spellcheck:String(Store.getPref('spellcheck')==='true')}}
   })

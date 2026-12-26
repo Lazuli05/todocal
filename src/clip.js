@@ -5,21 +5,24 @@ import { free } from './shapes'
 
 let clip
 export function clipboard({body,pageId,boxes,put,save,log,done,menu,erase,cards,center,room,chosen,move,drop}) {
-  async function images(files,p) {
-    const loaded=(await Promise.all(files.map(async file=>{
+  async function arrange(list,p) {
+    const loaded=(await Promise.all(list.map(async one=>{
       const img=new Image()
-      img.src=URL.createObjectURL(file)
-      try { await img.decode(); return {file,img} } catch { toast('Could not read that image.',true) }
+      try { img.src=await one.url; await img.decode(); return {...one,img} } catch { toast('Could not read that image.',true) }
     }))).filter(Boolean)
-    if (!loaded.length||!body.isConnected) return
+    if (!loaded.length||!body.isConnected) return []
     const wide=loaded.reduce((sum,{img})=>sum+img.width/img.height,0)
     const tall=Math.min(220,Math.max(80,(room()-24*loaded.length)/wide),Math.max(...loaded.map(l=>l.img.height)))
     let x=0
-    const added=put(loaded.map(({img},id)=>{
-      const w=loaded.length>1?tall*img.width/img.height:Math.min(360,img.width,room()), it={id,type:'image',x,y:0,w,h:img.height*w/img.width}
+    const added=put(loaded.map(({img,more},id)=>{
+      const w=loaded.length>1?tall*img.width/img.height:Math.min(360,img.width,room()), it={id,type:'image',x,y:0,w,h:img.height*w/img.width,...more}
       x+=w+24
       return it
     }),p)
+    return added?[loaded,added]:[]
+  }
+  async function images(files,p) {
+    const [loaded,added]=await arrange(files.map(file=>({file,url:URL.createObjectURL(file)})),p)
     if (!added) return
     added.forEach((box,i)=>{
       box.pending=true
@@ -61,6 +64,11 @@ export function clipboard({body,pageId,boxes,put,save,log,done,menu,erase,cards,
       if (files.length===1&&clip&&await print(files[0]).catch(()=>'')===clip.print) return paste(clip.items,p)
       return images(files,p)
     }
+    const figures=[...page.content.querySelectorAll('figure[source]')], source=f=>f.getAttribute('source')
+    if (figures.length&&!page.content.textContent.trim()) {
+      const [,added]=await arrange(figures.map(f=>({url:imageUrl(source(f)),more:{src:source(f),...f.hasAttribute('caption')&&{caption:f.getAttribute('caption')}}})),p)
+      return added&&done()
+    }
     const others=cards(), [box]=put([{type:'text',html:'',x:0,y:0,w:320,h:48}],p)||[]
     if (!box) return
     const clipboardData=new DataTransfer(), dom=box.querySelector('.ProseMirror')
@@ -77,7 +85,7 @@ export function clipboard({body,pageId,boxes,put,save,log,done,menu,erase,cards,
     const list=chosen(), items=list.map(b=>b.item)
     if (!items.length||!getSelection().isCollapsed) return
     e.preventDefault()
-    const html=items.map(i=>i.html||escapeHtml(i.caption||'')).join(''), words=el(null,'template')
+    const html=items.map(i=>i.html||(i.src?'<figure source="'+escapeHtml(i.src)+'"'+(i.caption?' caption="'+escapeHtml(i.caption)+'"':'')+'></figure>':'')).join(''), words=el(null,'template')
     words.innerHTML=html.replace(/<\/(p|h\d|li)>/g,'$&\n')
     e.clipboardData.setData('text/html','<div data-board="'+escapeHtml(JSON.stringify(items))+'">'+html+'</div>')
     e.clipboardData.setData('text/plain',words.content.textContent.trim())

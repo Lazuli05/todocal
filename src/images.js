@@ -1,6 +1,7 @@
 import { Node, Extension } from '@tiptap/core'
 import { Plugin, PluginKey, TextSelection } from '@tiptap/pm/state'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
+import { closeHistory } from '@tiptap/pm/history'
 import { insertPoint } from '@tiptap/pm/transform'
 import { el, drag, pickFiles } from './ui'
 
@@ -34,19 +35,26 @@ function target(tr) {
   return spot(tr,tr.deleteSelection().selection.from)
 }
 export function addImages(ed,files,pos) {
-  const {tr}=ed.state
-  const at=pos==null?target(tr):spot(tr,pos)
+  const tr=closeHistory(ed.state.tr), at=pos==null?target(tr):spot(tr,pos)
+  const split=tr.steps.at(-1)?.structure, mid=tr.doc.resolve(at).nodeAfter?.content.size>0
   const items=files.map(file=>({url:URL.createObjectURL(file),source:picture(file)}))
   ed.view.dispatch(tr.setMeta(uploads,{at,items}).scrollIntoView())
   for (const item of items) queue=queue.then(async()=>{
     const source=await item.source
-    if (ed.isDestroyed) return source&&toast('The page closed before the image was added. Add it again.',true)
+    if (ed.isDestroyed) {
+      if (source) toast('The page closed before the image was added. Add it again.',true)
+      return noteDroppedImages(source,null)
+    }
     const place=uploads.getState(ed.state).find(null,null,s=>s.item===item)[0]
     const {tr,schema}=ed.state
     tr.setMeta(uploads,{done:item})
     if (place&&source) {
       previews.set(source,item.url)
       tr.insert(spot(tr,place.from),schema.nodes.picture.create({source}))
+    } else if (source) noteDroppedImages(source,null)
+    else if (place&&split&&uploads.getState(ed.state).find(place.from,place.from).length<2) {
+      const {nodeBefore:a,nodeAfter:b}=tr.doc.resolve(place.from)
+      if (a?.isTextblock&&b?.isTextblock&&(mid||!b.content.size)) tr.join(place.from)
     }
     ed.view.dispatch(tr)
   })

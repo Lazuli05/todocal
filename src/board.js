@@ -20,7 +20,7 @@ export function board(body,tools,pageId) {
   el(body,'p','hint muted',matchMedia('(pointer:coarse)').matches?'Double-tap to write, or add an image or arrow below':'Double-click to write · paste or drop images · scroll to move around')
   const {snap,gather,clear}=snapping(body,eye), frame=el(body,'div','handles'), marquee=el(body,'div','marquee'), bar=el(body,'div','boardBar'), context=el(body,'div','context')
   const boxes=new Map(), fingers=new Map(), view={}
-  let selection=[], editing, cropping, drawing, act, pointer, space, hold, lastTap, present=[]
+  let selection=[], editing, back, cropping, drawing, act, pointer, space, hold, lastTap, present=[]
   const {point,seen,center,paint,pan,zoom,look,fit,expose,coast,stop}=camera(body,world,grid,pageId,eye,()=>{
     percent.textContent=Math.round(eye.z*100)+'%'
     layout()
@@ -72,6 +72,7 @@ export function board(body,tools,pageId) {
     if (!b) return
     const x=b.x*z+eye.x, y=b.y*z+eye.y, w=b.w*z, h=b.h*z, {cw,ch}=view
     place2d(frame,x,y,w,h)
+    frame.classList.toggle('tiny',Math.min(w,h)<48)
     const {item}=selection[0]
     for (const [i,dot] of [...frame.querySelectorAll('.end')].entries()) Object.assign(dot.style,{left:(item.w<0)!==!!i?'100%':0,top:(item.h<0)!==!!i?'100%':0})
     const below=y+h+14+(item.caption?26*z:0), above=y-ch-14, docked=view.w<480||frame.matches('.line')
@@ -258,13 +259,20 @@ export function board(body,tools,pageId) {
     box.classList.add('editing')
     const ed=box.querySelector('.editor').editor
     if (ed.isFocused) return
+    const at=e&&ed.view.posAtCoords({left:e.clientX,top:e.clientY})?.pos, size=box.item.fontSize||16
+    if (eye.z*size<9) {
+      back=[{...eye}]
+      look(box.item,back[1]=Math.min(4,16/size))
+    }
     ed.view.focus()
-    ed.commands.focus(e?ed.view.posAtCoords({left:e.clientX,top:e.clientY})?.pos??'end':'end',{scrollIntoView:false})
+    ed.commands.focus(at??'end',{scrollIntoView:false})
   }
   function leave() {
     const box=editing
     if (!box) return
     editing=session.editing=null
+    if (back?.[1]===eye.z) { Object.assign(eye,back[0]); paint() }
+    back=null
     box.classList.remove('editing')
     if (box.contains(document.activeElement)) body.focus({preventScroll:true})
     if (blank(box.item)) {

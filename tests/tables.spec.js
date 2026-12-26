@@ -156,3 +156,51 @@ test('a wide table fades at the edge that hides columns and follows the active c
   await k.press('Tab')
   await expect.poll(()=>inside(4)).toBe(true)
 })
+test('a failed upload leaves the paragraph whole',async({page:p})=>{
+  const doc=p.locator('.doc .ProseMirror')
+  await p.evaluate(()=>window.uploadImage=async()=>null)
+  await p.keyboard.type('hello world')
+  for (let i=0;i<5;i++) await p.keyboard.press('ArrowLeft')
+  await p.evaluate(async()=>{
+    const c=document.createElement('canvas'), data=new DataTransfer()
+    data.items.add(new File([await new Promise(r=>c.toBlob(r))],'a.png',{type:'image/png'}))
+    document.activeElement.dispatchEvent(new ClipboardEvent('paste',{clipboardData:data,bubbles:true,cancelable:true}))
+  })
+  await expect(doc.locator('.uploading')).toHaveCount(0)
+  await expect(doc.locator('p')).toHaveText(['hello world'])
+})
+test.describe('tables on a phone',()=>{
+  test.use({viewport:{width:390,height:422},isMobile:true,hasTouch:true})
+  test('a swipe beside a row border scrolls, the handle resizes and words stay whole',async({page:p,context})=>{
+    const cdp=await context.newCDPSession(p), touch=(type,...touchPoints)=>cdp.send('Input.dispatchTouchEvent',{type,touchPoints})
+    const swipe=async(x,y,dy)=>{
+      await touch('touchStart',{x,y})
+      for (let i=1;i<=6;i++) await touch('touchMove',{x,y:y+dy*i/6})
+      await touch('touchEnd')
+    }
+    await p.evaluate(()=>{
+      const row='<tr>'+['Item','Quantity','Dragonfly','Notes'].map(t=>'<td><p>'+t+'</p></td>').join('')+'</tr>'
+      document.querySelector('.doc .editor').editor.commands.setContent('<table>'+row.repeat(3)+'</table>'+'<p>line</p>'.repeat(40))
+    })
+    const cell=p.locator('.doc td').nth(5), row=p.locator('.doc tr').nth(1), height=()=>row.evaluate(n=>n.offsetHeight)
+    await cell.tap()
+    const was=await height(), b=await cell.boundingBox()
+    expect(was).toBeLessThan(50)
+    await swipe(b.x+30,b.y+b.height-4,-90)
+    expect(await height()).toBe(was)
+    expect(await p.locator('.doc').evaluate(n=>n.scrollTop)).toBeGreaterThan(20)
+    await p.locator('.doc').evaluate(n=>n.scrollTop=0)
+    await p.waitForTimeout(300)
+    const grip=await p.locator('.doc .edge.row').nth(1).boundingBox()
+    await swipe(grip.x+grip.width/2,grip.y+grip.height/2,40)
+    expect(await height()).toBeGreaterThan(was+30)
+  })
+  test('the block menu shows part of the next row',async({page:p})=>{
+    await p.keyboard.type('/')
+    const cut=await p.locator('.suggest').evaluate(list=>{
+      const end=list.getBoundingClientRect().bottom
+      return [...list.children].some(b=>{ const r=b.getBoundingClientRect(); return r.top<end-10&&r.bottom>end+10 })
+    })
+    expect(cut).toBe(true)
+  })
+})

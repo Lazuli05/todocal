@@ -219,8 +219,7 @@ figure:not(:hover,.ProseMirror-selectednode) .grip {opacity:0;pointer-events:non
 @keyframes edges {from {--after:24px} 10%,90% {--before:24px;--after:24px} to {--before:24px}}
 .tableWrapper {mask:linear-gradient(to right,transparent,#000 var(--before),#000 calc(100% - var(--after)),transparent)}
 [data-zoom=week] .entries {mask:linear-gradient(transparent,#000 var(--before),#000 calc(100% - var(--after)),transparent)}
-:root :is(.tableWrapper,[data-zoom=week] .entries) {animation:edges linear!important;animation-timeline:scroll(self inline)!important}
-:root [data-zoom=week] .entries {animation-timeline:scroll(self)!important}
+:root [data-zoom=week] .entries {animation:edges linear!important;animation-timeline:scroll(self)!important}
 .layer i {position:absolute;display:grid;place-items:center;min-height:0;padding:0;font:.8rem/1 var(--mono);color:var(--muted);opacity:0;pointer-events:none;touch-action:none;user-select:none;transition:opacity .12s,background .12s}
 :is(.grid:hover,.ProseMirror-focused .grid.on)>* i:not(.drop) {opacity:1;pointer-events:auto}
 .track {background:var(--line);border:solid var(--bg);border-width:2px 1px;border-radius:5px;cursor:grab}
@@ -230,7 +229,7 @@ figure:not(:hover,.ProseMirror-selectednode) .grip {opacity:0;pointer-events:non
 @media (hover:hover) {.layer .track.row {pointer-events:auto}}
 .edge {z-index:1}
 .edge.col {z-index:2;left:calc(var(--at) - 6px);top:var(--bar);width:12px;height:var(--h);cursor:col-resize}
-.edge.row {top:calc(var(--bar) + var(--at) - 4px);left:0;height:8px;width:var(--w);cursor:row-resize}
+.edge.row {top:calc(var(--bar) + var(--at) - 4px);left:0;height:8px;width:min(var(--w),100%);cursor:row-resize}
 .edge:before,.drop {content:'';position:absolute;border-radius:2px;background:var(--accent)}
 .edge:before {opacity:0;transition:opacity .12s}
 .edge:is(:hover,:active):before {opacity:1}
@@ -245,10 +244,11 @@ figure:not(:hover,.ProseMirror-selectednode) .grip {opacity:0;pointer-events:non
 .grow:is(:hover,:active) {background:var(--soft);color:var(--ink)}
 @media (pointer:coarse) {
   .grid {--bar:22px}
-  .edge.col {width:24px;left:calc(var(--at) - 12px)}
-  .edge.col:before {inset:0 10.5px}
-  .edge.row {height:16px;top:calc(var(--bar) + var(--at) - 8px)}
-  .edge.row:before {inset:6.5px 0}
+  .edge.col {width:24px;left:calc(var(--at) - 12px);top:0;height:var(--bar)}
+  .edge.col:before {inset:3px 10px}
+  .edge.row {height:16px;top:calc(var(--bar) + var(--at) - 8px);left:calc(-1*var(--bar));width:var(--bar)}
+  .edge.row:before {inset:6px 3px}
+  .edge:before {opacity:1}
 }
 mark {background:color-mix(in srgb,#e9b93c 38%,transparent);color:inherit;border-radius:.2em;padding:.05em .1em}
 table {table-layout:fixed;border-collapse:collapse;width:100%}
@@ -359,7 +359,7 @@ figcaption[contenteditable=plaintext-only] {box-shadow:0 0 0 2px var(--accent)}
 .handles .link {width:11px;height:11px;margin:-5.5px;border-radius:50%;background:var(--bg);border-color:var(--accent);cursor:crosshair}
 .handles .link:before {inset:-8px}
 .handles .link:hover {background:var(--accent)}
-.dragging .link {visibility:hidden}
+:is(.dragging,.tiny) .link {visibility:hidden}
 .whiteboard.drawing,.whiteboard.drawing * {cursor:crosshair}
 .boardBar,.context {position:absolute;max-width:calc(100% - var(--s16));padding:calc(3*var(--u));gap:0;cursor:default}
 .boardBar {bottom:var(--s16);left:50%;translate:-50%;width:max-content}
@@ -613,10 +613,11 @@ main>#toast.error {position:static;transform:none;max-width:none;justify-content
 }
 .tableBar {max-width:calc(100vw - 16px);overflow-x:auto}
 .tableBar button {flex:none}
+@media(max-width:760px) {:root .suggest {--row:44px}}
 .tableBar .danger:last-child {margin-left:1.2rem}
 @media(max-width:760px) {.tableBar button[type] {min-width:44px;padding:.4rem .5rem}.tableBar .swatch[type] {min-width:32px;padding:.4rem .33rem}}
-.suggest {position:fixed;z-index:31;display:flex;flex-direction:column;width:max-content;min-width:11rem;max-width:min(20rem,94vw);max-height:min(17rem,42vh);overflow:auto;padding:var(--s4)}
-.suggest button {flex:none;justify-content:flex-start;color:var(--fg);min-height:calc(28*var(--u))}
+.suggest {position:fixed;z-index:31;display:flex;flex-direction:column;width:max-content;min-width:11rem;max-width:min(20rem,94vw);--row:calc(28*var(--u));max-height:calc(round(down,min(16rem,40vh),var(--row)) + .5*var(--row) + var(--s4));overflow:auto;padding:var(--s4)}
+.suggest button {flex:none;justify-content:flex-start;color:var(--fg);min-height:var(--row)}
 .suggest small {margin-left:auto;padding-left:var(--s16)}
 .suggest .swatch span {color:var(--fg)}
 .suggest [aria-selected=true] {background:var(--panel)}
