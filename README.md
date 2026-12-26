@@ -23,7 +23,8 @@
 
 ## Highlights
 
-- **Flexible split-pane pages**: Organize work across custom sidebar pages, each showing one or two views side by side (**Doc**, **Calendar**, or **Whiteboard**), with drag-to-reorder pages and a responsive mobile dock with quick task capture.
+- **Flexible split-pane pages**: Organize work across custom sidebar pages, each showing up to three views side by side (**Doc**, **Calendar**, or **Whiteboard**) under one header with a single formatting toolbar. Pages rename in place, reorder by dragging and delete with Undo. On a phone, pages slide in from the left and views sit in a dock.
+- **Keyboard first**: `Ctrl+K` searches pages, notes, days and boards, `Ctrl+.` adds a task (`Pay rent @fri`), `Ctrl+\` toggles the sidebar and `Alt+↑/↓` moves between pages.
 - **Rich-text notes & checklists**: Built on **TipTap**, supporting Markdown-style shortcuts (`#`/`##`/`###` foldable headings, `-`/`[]`/`1.` lists, `---` dividers, `**bold**`, `*italic*`, `~~strike~~`), tables, `Ctrl+S` quick strikethrough, and inline resizable images compressed to WebP.
 - **Inline date tokens & live queries**:
   - `@today`, `@fri`, `@mon-fri`, `@2027-01-01` — link any line or task directly onto calendar dates.
@@ -32,7 +33,7 @@
   - `<Page name>` — jump straight to another page with clickable internal links.
 - **Shared calendar views**: Zoom smoothly between **Detail**, **Week**, and **Month** views. Every date displays both its own notes and all linked lines pulled automatically from your documents.
 - **Infinite whiteboard**: Pan-and-zoom canvas (scroll, one-finger drag, pinch, `Ctrl + scroll`, `Space` + drag) for visual planning with rich-text cards, images you paste, drop, crop and caption in place, and arrows that stick to items. `Shift + drag` selects several items, and every board action can be undone.
-- **Offline-first Firebase sync & customization**: Multi-tab Firestore local persistence, Google sign-in and passwordless email links, dark/light themes, custom accent color, adjustable UI scale (80–150%), and one-click JSON backup export (including images).
+- **Offline-first Firebase sync & customization**: Multi-tab Firestore local persistence, Google sign-in and passwordless email links, dark, light, system and extra themes, accent colors, fonts, text size and spacing, calendar options, and JSON backup export and import (including images).
 
 <p align="center">
   <img src="docs/screenshots/week.png" alt="Todocal weekly calendar view showing cross-page references and daily checklist items" width="49%">
@@ -87,9 +88,10 @@ firebase deploy
 
 | Path | Description |
 |---|---|
-| `src/app.js` | Application shell: view registry, sidebar, page setup and split layouts |
+| `src/app.js` | Application shell: view registry, page header, split layouts and shortcuts |
+| `src/sidebar.js` | Page list, page actions and search |
 | `src/calendar.js` | Detail, week and month calendar, quick task |
-| `src/settings.js` | Theme and settings |
+| `src/settings.js` | Theme, settings view, backup export and import |
 | `src/ui.js` | Small DOM helpers shared by every view |
 | `dev/` | Demo server and the in-browser store used by it and the tests |
 | `src/editor.js` | TipTap rich-text editor, Markdown shortcuts and foldable headings |
@@ -108,7 +110,7 @@ firebase deploy
 ## Privacy & Data
 
 - **Per-user isolation**: `firestore.rules` restricts reads and writes to the signed-in owner (`request.auth.uid == uid` with verified email), except for shared pages and images.
-- **Shared pages**: **Page settings → Share** copies a link holding a secret token. Opening it while signed in adds that account to the page's `members`, who can edit its document and whiteboard. Only the owner can delete it. Calendar day notes stay private. Edits sync as whole pages, so if two people type at once the last save wins. Any signed-in user who knows an image's random ID can load that image.
+- **Shared pages**: **Page actions (⋯) → Share** copies a link holding a secret token. Opening it while signed in adds that account to the page's `members`, who can edit its document and whiteboard. Only the owner can delete it. Calendar day notes stay private. Edits sync as whole pages, so if two people type at once the last save wins. Any signed-in user who knows an image's random ID can load that image.
 - **Per-user limits**: The rules cap each user at 250 MB of images, using a counter in `users/{uid}/meta/usage` that every image create/delete must update in the same batch, plus 200 listed pages and 500 whiteboard items per page. Images no longer used by any note are deleted the next time the app opens.
 - **Offline persistence**: Uses Firestore's multi-tab IndexedDB cache so edits remain available offline and sync automatically on reconnect.
-- **Full export**: Export your entire workspace (notes, calendar, whiteboards, and embedded images) to a single `.json` file from **Settings → Export**.
+- **Full export**: Export your entire workspace (notes, calendar, whiteboards, and embedded images) to a single `.json` file from **Settings → Export**, and import one next to your existing pages.

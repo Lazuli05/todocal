@@ -39,10 +39,8 @@ export function view(body,pageId,name) {
       change(items=>{ at=items.findIndex(i=>i.id===id); if (at>=0) [gone]=items.splice(at,1) })
       body.draw()
       if (!gone) return
-      toast('Deleted “'+(gone.name||gone.title).slice(0,40)+'”. ')
-      button(toastMsg,'Undo','Undo',()=>{
+      toast('Deleted “'+(gone.name||gone.title).slice(0,40)+'”',false,8000,'Undo',()=>{
         change(items=>{ if (!items.some(i=>i.id===id)) items.splice(at,0,gone) })
-        toastEl.hidden=true
         $('.'+name.toLowerCase())?.draw()
       })
     },

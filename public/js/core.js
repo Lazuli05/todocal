@@ -17,39 +17,18 @@ const Local = {
 const syncEl = document.getElementById("sync");
 const toastEl = document.getElementById("toast");
 const toastMsg = document.getElementById("toast-msg");
+const toastBtn = document.getElementById("toast-btn");
 let toastTimer;
 
-function toast(msg, isError, ms) {
+function toast(msg, isError, ms, label, act) {
   clearTimeout(toastTimer);
   toastMsg.textContent = msg;
+  toastBtn.hidden = !label;
+  toastBtn.textContent = label || "";
+  toastBtn.onclick = () => { toastEl.hidden = true; act(); };
   toastEl.classList.toggle("error", !!isError);
   toastEl.hidden = false;
   if (ms !== 0) toastTimer = setTimeout(() => { toastEl.hidden = true; }, ms || 6000);
-}
-
-function askConfirm(message, okLabel) {
-  const wrap = document.getElementById("confirm");
-  const ok = document.getElementById("confirm-ok");
-  const cancel = document.getElementById("confirm-cancel");
-  document.getElementById("confirm-msg").textContent = message;
-  ok.textContent = okLabel || "Delete";
-  wrap.hidden = false;
-  cancel.focus();
-  return new Promise((resolve) => {
-    const done = (v) => {
-      wrap.hidden = true;
-      ok.onclick = cancel.onclick = wrap.onclick = null;
-      document.removeEventListener("keydown", onKey, true);
-      resolve(v);
-    };
-    const onKey = (e) => {
-      if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); done(false); }
-    };
-    ok.onclick = () => done(true);
-    cancel.onclick = () => done(false);
-    wrap.onclick = (e) => { if (e.target === wrap) done(false); };
-    document.addEventListener("keydown", onKey, true);
-  });
 }
 
 function escapeHtml(s) {
@@ -95,6 +74,10 @@ function getMondayOfWeek(date) {
   d.setHours(0, 0, 0, 0);
   d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
   return d;
+}
+
+function getWeekStart(date) {
+  return Store.getPref("weekStart") === "sun" ? addDays(getMondayOfWeek(addDays(date, 1)), -1) : getMondayOfWeek(date);
 }
 
 function daysBetween(a, b) {

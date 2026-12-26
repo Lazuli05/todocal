@@ -2,8 +2,10 @@ const { test, expect } = require('./setup')
 const card=(id,x,y,more)=>({id,type:'text',x,y,w:200,h:120,z:1,html:'<p>'+id+'</p>',...more})
 async function openBoard(p,items) {
   await p.evaluate(items=>Store.setItems('vision-default',items),items)
+  if (!await p.locator('nav').isVisible()) await p.locator('.title').click()
   await p.locator('nav [title="Vision Board"]').click()
   await expect(p.locator('.box')).toHaveCount(items.length)
+  await p.evaluate(()=>Promise.all(document.getAnimations().map(a=>a.finished)))
 }
 const boardItems=p=>p.evaluate(()=>Object.fromEntries(Store.getItems('vision-default').map(i=>[i.id,i])))
 const middle=async(p,id)=>{
@@ -40,7 +42,7 @@ test('board items move, duplicate, delete and undo together',async({page:p})=>{
   expect(copies.find(i=>i.type==='arrow').to.id).toBe(copies.find(i=>i.html?.includes('b')).id)
   await k.press('Delete')
   await expect(p.locator('.box')).toHaveCount(3)
-  await p.locator('#toast [title="Undo delete"]').click()
+  await p.locator('#toast-btn').click()
   await expect(p.locator('.box')).toHaveCount(6)
   await k.press('Control+z')
   await k.press('Control+z')

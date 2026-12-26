@@ -12,8 +12,8 @@ function day(word) {
   if (i>=0) return addDays(getMondayOfWeek(today()),i)
 }
 const part='(\\d{4}-\\d{2}-\\d{2}|[a-z]+)'
-const pattern=new RegExp('(?<![\\w@])(@@|@!|@)'+part+'(?:-'+part+')?\\s$','i')
-function token([,prefix,a,b]) {
+export const pattern=new RegExp('(?<![\\w@])(@@|@!|@)'+part+'(?:-'+part+')?\\s$','i')
+export function token([,prefix,a,b]) {
   const start=day(a.toLowerCase()), end=b?day(b.toLowerCase()):start
   if (!start||!end) return
   if (end<start && !b.includes('-')) end.setDate(end.getDate()+7)

@@ -9,7 +9,7 @@ import { Plugin, TextSelection } from '@tiptap/pm/state'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
 import { Bold, Italic, Underline, Strikethrough, List, ListOrdered, ListChecks, AlignCenter, AlignLeft, AlignRight, ImagePlus, Table2, AtSign, RemoveFormatting, Minus, ChevronRight, Heading1, Heading2, Heading3, Palette, Undo2, Redo2, Ellipsis } from 'lucide'
 import { Highlighter, TextQuote, Code } from 'lucide'
-import { el, button, mobile } from './ui'
+import { $, el, button, mobile } from './ui'
 import { choose, Reference, dates, links } from './dates'
 import { addImages, pickImage, Picture, Uploads } from './images'
 import { DataTable, tableMenu, inside, addTable as table } from './table'
@@ -184,10 +184,13 @@ function selectionBar(editor) {
 function hasSelectedText({editor,state,from,to}) {
   return editor.isEditable&&editor.view.hasFocus()&&state.selection instanceof TextSelection&&!state.selection.empty&&state.doc.textBetween(from,to).trim().length>0
 }
+let last
+const current=tools=>tools.editor||(last?.offsetParent?last:$('section:not([hidden])>.doc .editor'))?.editor
+export const sync=()=>document.querySelectorAll('.tools').forEach(t=>t.update?.())
 export function edit(parent,html,save) {
   const host=el(parent,'div','editor')
-  const tools=parent.closest('section').querySelector('.tools')
-  const activate=({editor})=>{ tools.editor=editor; tools.update?.() }
+  const activate=()=>{ last=host; sync() }
+  parent.addEventListener('pointerdown',activate)
   const bar=mobile.matches?null:selectionBar(()=>ed)
   const floatingBar=bar?[BubbleMenu.configure({element:bar,appendTo:()=>document.body,shouldShow:hasSelectedText,options:{strategy:'fixed',placement:'top',offset:8,flip:true,shift:{padding:8}}})]:[]
   const ed=host.editor=new Editor({
@@ -195,8 +198,8 @@ export function edit(parent,html,save) {
     extensions:[StarterKit.configure({heading:{levels:[1,2,3,4,5,6]},link:false}),TaskList,TaskItem.configure({nested:true}),TextAlign.configure({types:['heading','paragraph']}),TextStyle,Color,TableKit.configure({table:false}),DataTable,tableMenu(),Picture,Uploads,Reference,Highlight,Suggest.configure({sources:[commands,dates,links]}),Controls,...floatingBar],
     enableInputRules:['bold','italic','strike','code','heading','bulletList','orderedList','taskItem','blockquote','codeBlock','reference','controls','highlight','table'],
     onUpdate:({editor})=>save(editor.getHTML()),
-    onFocus:activate,onTransaction:({editor})=>{ if(tools.editor===editor) tools.update?.(); bar?.update(editor) },
-    editorProps:{attributes:{spellcheck:'false'}}
+    onFocus:activate,onTransaction:({editor})=>{ if(last===host) sync(); bar?.update(editor) },
+    editorProps:{attributes:{spellcheck:String(Store.getPref('spellcheck')==='true')}}
   })
   ed.insertImage=file=>addImages(ed,[file])
   if (mobile.matches) host.addEventListener('change',e=>{
@@ -208,7 +211,6 @@ export function edit(parent,html,save) {
     ed.view.dispatch(ed.state.tr.setNodeAttribute(pos,'checked',e.target.checked))
     Store.flushAll()
   },true)
-  if (!tools.editor||tools.editor.isDestroyed) activate({editor:ed})
   return ed
 }
 export function dispose(root) {
@@ -225,28 +227,24 @@ export function toolbar(tools) {
     [Minus,'Divider','setHorizontalRule'],[RemoveFormatting,'Clear formatting',ed=>ed.chain().focus().unsetAllMarks().clearNodes().unsetTextAlign().run()],
     [Undo2,'Undo','undo'],[Redo2,'Redo','redo']
   ]
-  const menu=el(tools,'div','formats')
-  menu.popover='auto'
-  function control(parent,[icon,title,cmd,active]) {
-    const b=button(parent,icon,title,()=>{
-      menu.hidePopover()
-      const ed=tools.editor
+  const list=el(tools,'div','formats')
+  for (const [icon,title,cmd,active] of actions) {
+    const b=button(list,icon,title,()=>{
+      const ed=current(tools)
       if (!ed||ed.isDestroyed) return
       if (typeof cmd==='string') ed.chain().focus()[cmd]().run()
       else cmd(ed)
     })
     b.onmousedown=e=>e.preventDefault()
     if (active) b.dataset.mark=active
-    if (parent===menu) b.append(title)
   }
-  actions.slice(0,10).forEach(a=>control(tools,a))
-  actions.forEach(a=>control(menu,a))
-  const more=button(tools,Ellipsis,'Formatting',()=>{
-    const r=more.getBoundingClientRect()
-    menu.style.top=r.bottom+5+'px'
-    menu.style.right=Math.max(8,innerWidth-r.right)+'px'
-    menu.togglePopover()
-  },'overflow')
+  const more=button(tools,Ellipsis,'Formatting',()=>{ tools.classList.toggle('open'); fit() },'overflow')
   more.onmousedown=e=>e.preventDefault()
-  tools.update=()=>tools.querySelectorAll('[data-mark]').forEach(b=>b.classList.toggle('active',tools.editor.isActive(b.dataset.mark)))
+  const fit=()=>more.classList.toggle('spare',!tools.classList.contains('open')&&list.scrollHeight<list.clientHeight+9)
+  new ResizeObserver(fit).observe(list)
+  tools.update=()=>{
+    const ed=current(tools)
+    tools.classList.toggle('idle',!ed)
+    if (ed) tools.querySelectorAll('[data-mark]').forEach(b=>b.classList.toggle('active',ed.isActive(b.dataset.mark)))
+  }
 }

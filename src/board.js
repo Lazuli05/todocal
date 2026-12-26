@@ -270,9 +270,7 @@ export function board(body,tools,pageId) {
     list.forEach(b=>boxes.has(b.item.id)&&remove(b))
     const entry=done()
     if (!entry) return
-    toast(list.length>1?list.length+' items deleted':'Item deleted')
-    button(toastMsg,'Undo','Undo delete',()=>{
-      toastEl.hidden=true
+    toast(list.length>1?list.length+' items deleted':'Item deleted',false,8000,'Undo',()=>{
       if (past.includes(entry)) travel(past,future,1,entry)
     })
   }

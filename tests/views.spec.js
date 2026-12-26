@@ -172,7 +172,7 @@ test.describe('phone views',()=>{
     await expect(p.locator('.rows .now')).toBeInViewport({ratio:1})
     await p.locator('.rows .now').tap()
     await expect(p.locator('.rows .now')).toHaveAttribute('aria-pressed','true')
-    await p.locator('.dock [data-mode=Projects]').tap()
+    await p.locator('.dock [title=Projects]').tap()
     const cdp=await p.context().newCDPSession(p)
     const touch=(type,...at)=>cdp.send('Input.dispatchTouchEvent',{type,touchPoints:at.length?[{x:at[0],y:at[1]}]:[]})
     await touch('touchStart',...await middle(p.locator('[data-id=paint]')))
