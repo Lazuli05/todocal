@@ -1,8 +1,10 @@
-import { createElement, PanelLeft, Settings, Plus, FileText, CalendarDays, PanelsTopLeft, Trash2, Maximize2, Minimize2, ArrowLeftRight, Users, Link } from 'lucide'
+import { createElement, PanelLeft, Settings, Plus, FileText, CalendarDays, PanelsTopLeft, CalendarCheck2, Layers, Trash2, Maximize2, Minimize2, ArrowLeftRight, Users, Link } from 'lucide'
 import { $, el, button, drag, field, dialog, mobile } from './ui'
 import { edit, toolbar, dispose } from './editor'
 import { board } from './board'
 import { calendar, quickTask } from './calendar'
+import { tracker } from './tracker'
+import { projects } from './projects'
 import { refresh } from './dates'
 import { theme, settings } from './settings'
 
@@ -18,7 +20,9 @@ const views = {
     tools.before(el(null,'div','calendarZoom'))
     calendar(body)
   }},
-  Whiteboard:{icon:PanelsTopLeft,mount:(body,tools)=>board(body,tools,page.id)}
+  Whiteboard:{icon:PanelsTopLeft,mount:(body,tools)=>board(body,tools,page.id)},
+  Tracker:{icon:CalendarCheck2,mount:(body,tools)=>tracker(body,tools,page.id)},
+  Projects:{icon:Layers,mount:(body,tools)=>projects(body,tools,page.id)}
 }
 const main = $('main'), side = $('aside'), nav = $('nav')
 const dock=el(document.body,'div','dock')
