@@ -1,212 +1,228 @@
-import { createElement, PanelLeft, Settings, Plus, FileText, CalendarDays, PanelsTopLeft, Trash2, Maximize2, Minimize2, ArrowLeftRight, Users, Link } from 'lucide'
-import { $, el, button, drag, field, dialog, mobile } from './ui'
-import { edit, toolbar, dispose } from './editor'
+import { PanelLeft, Menu, Settings, Plus, Check, SquareCheckBig, FileText, CalendarDays, PanelsTopLeft, Maximize2, Minimize2 } from 'lucide'
+import { $, el, button, drag, sortable, mobile } from './ui'
+import { edit, toolbar, dispose, sync } from './editor'
 import { board } from './board'
 import { calendar, quickTask } from './calendar'
 import { refresh } from './dates'
-import { theme, settings } from './settings'
+import { theme, pref, settings } from './settings'
+import { sidebar, rename, removal, search } from './sidebar'
 
-const views = {
-  Doc:{icon:FileText,mount(body,tools) {
-    toolbar(tools)
+export const views = {
+  Doc:{icon:FileText,mount(body) {
     body.dataset.key=page.id
     edit(body,Store.getDoc(page.id),html=>Store.setDoc(page.id,html))
     body.scrollTop=Number(Local.get(page.id+':scroll'))||0
   }},
-  Calendar:{icon:CalendarDays,shared:true,mount(body,tools) {
-    toolbar(tools)
-    tools.before(el(null,'div','calendarZoom'))
-    calendar(body)
-  }},
+  Calendar:{icon:CalendarDays,shared:true,mount:body=>calendar(body)},
   Whiteboard:{icon:PanelsTopLeft,mount:(body,tools)=>board(body,tools,page.id)}
 }
-const main = $('main'), side = $('aside'), nav = $('nav')
-const dock=el(document.body,'div','dock')
-let phoneMode
-export let pages, page
-let solo, temporary, moving
-const save = () => Store.setPages(pages)
-const compact=()=>side.classList.toggle('compact',mobile.matches||String(Store.getPref('collapsed'))==='true')
+const main=$('main'), side=$('aside'), status=$('#sync')
+const head=el(main,'header'), panes=el(main,'div','panes'), dock=el(document.body,'div','dock')
+const title=button(head,Menu,'',()=>mobile.matches?side.classList.toggle('compact'):configuring||rename(title,page,write),'title')
+const name=el(title,'span'), toggles=el(head,'div','toggles'), format=el(head,'div','tools format')
+toolbar(format)
+export let pages, page, configuring
+let solo, order
+export const save=()=>Store.setPages(pages)
+export const write=()=>$('.doc .editor')?.editor.commands.focus('end')
+export const compact=()=>side.classList.toggle('compact',mobile.matches||pref('collapsed')==='true')
+const collapse=()=>{
+  const small=side.classList.toggle('compact')
+  if (!mobile.matches) Store.setPref('collapsed',small)
+}
+export const arrange=p=>[...p.modes,...Object.keys(views).filter(m=>!p.modes.includes(m))]
 function load() {
-  moving=null
+  const last=Local.get('active'), start=pref('start')
   pages = Store.getPages().map(p=>({...p}))
   if (!pages.length) {
     pages = [{id:'planner',name:'Notes',modes:['Doc','Calendar']},{id:'vision-default',name:'Vision Board',modes:['Whiteboard']}]
     Store.seedPages(pages)
   }
   for (const p of pages) p.modes ??= ['Doc']
-  page = pages.find(p=>p.id===(page?.id||Local.get('active'))) || pages[0]
-}
-function sidebar() {
-  nav.replaceChildren()
-  for (const p of pages) {
-    const row = el(nav,'div',p===page?'current':'')
-    const link = button(row,Store.isGuest(p.id)?Users:views[p.modes[0]].icon,p.name,()=>openPage(p),'page')
-    el(link,'span','',p.name)
-    button(row,'•••','Page settings',()=>configure(p),'more')
-    row.draggable = true
-    row.ondragstart = e => { moving=p; e.dataTransfer.setData('text/plain',p.name) }
-    row.ondragover = e => { if (moving) e.preventDefault() }
-    row.ondragend = () => moving=null
-    row.ondrop = e => {
-      if (!moving) return
-      e.preventDefault()
-      const i = pages.indexOf(p)
-      pages.splice(pages.indexOf(moving),1)
-      pages.splice(i,0,moving)
-      moving=null
-      save()
-      sidebar()
-    }
-  }
-  button(nav,Plus,'New page',()=>configure(),'add').append(el(null,'span','','New page'))
-}
-function configure(p) {
-  const d = dialog(p?'Page settings':'New page')
-  const form = el(d,'form')
-  const name = field(form,'text',p?.name||'',()=>name.setCustomValidity(''))
-  name.placeholder = 'Page name'
-  name.required = true
-  name.maxLength = 80
-  name.select()
-  el(form,'p','muted','Choose one or two views. The calendar is shared across pages.')
-  const modes = [...(p?.modes||['Doc'])]
-  const choices = el(form,'div','choices')
-  function draw() {
-    choices.replaceChildren()
-    for (const m in views) {
-      const active = modes.includes(m)
-      const b = button(choices,views[m].icon,m,()=>{
-        if (active) modes.splice(modes.indexOf(m),1)
-        else modes.push(m)
-        draw()
-      },active?'active':'')
-      b.append(m)
-      b.disabled = active ? modes.length===1 : modes.length===2
-    }
-    if (modes.length===2) button(choices,ArrowLeftRight,'Swap sides',()=>{ modes.reverse(); draw() }).append(modes.join('  /  '))
-  }
-  draw()
-  const actions = el(form,'div','actions')
-  const guest = p&&Store.isGuest(p.id)
-  if (p) button(actions,Trash2,guest?'Remove page':'Delete page',async()=>{
-    d.close()
-    if (!await (guest?askConfirm('Remove “'+p.name+'” from your pages? The owner keeps it, and the share link adds it back.','Remove'):askConfirm('Delete “'+p.name+'” and its document and whiteboard? Shared calendar entries will stay.'))) return
-    pages = pages.filter(other=>other.id!==p.id)
-    Store.deletePage(p.id)
-    if (!pages.length) pages.push({id:uid(),name:'Notes',modes:['Doc','Calendar']})
-    save()
-    openPage(page.id===p.id?pages[0]:page)
-  },'danger').append(guest?'Remove':'Delete')
-  if (p&&Store.pageState(p.id)==='ready') button(actions,Link,'Copy share link',()=>{
-    d.close()
-    const link = Store.share(p)
-    navigator.clipboard.writeText(link).then(()=>toast('Link copied. Anyone who opens it and signs in can edit this page.'),()=>toast(link,false,0))
-  }).append('Share')
-  el(actions,'button','primary',p?'Save':'Create page')
-  form.onsubmit = e => {
-    e.preventDefault()
-    if (!name.value.trim()||pages.some(other=>other.id!==p?.id&&other.name.toLowerCase()===name.value.trim().toLowerCase())) {
-      name.setCustomValidity('Choose a unique page name.')
-      return name.reportValidity()
-    }
-    const item = pages.find(other=>other.id===p?.id) || {id:p?.id||uid()}
-    if (!pages.includes(item)) pages.push(item)
-    Object.assign(item,{name:name.value.trim(),modes})
-    d.close()
-    save()
-    openPage(item)
-  }
+  page = pages.find(p=>p.id===page?.id) || !page&&pages.find(p=>p.id===start) || pages.find(p=>p.id===last) || pages[0]
+  order=arrange(page)
 }
 export function openPage(p,mode) {
   if (!p) return toast('That page was deleted.')
-  if (mobile.matches) side.classList.add('compact')
+  document.activeElement.blur()
+  if (mobile.matches) compact()
+  const same=p.id===page.id&&!configuring
+  if (!same) order=arrange(p)
   page=p
-  phoneMode=mode||p.modes[0]
-  temporary=mode && !p.modes.includes(mode) ? mode : null
-  solo=null
+  configuring=false
+  solo=mode&&(mobile.matches||!p.modes.includes(mode))?mode:null
   Local.set('active',p.id)
+  same?arrive():render()
+}
+export function configure() {
+  if (mobile.matches) compact()
+  configuring=true
   render()
 }
-export function showMode(mode) {
-  phoneMode=mode
-  for (const pane of main.querySelectorAll('section')) pane.classList.toggle('visible',pane.dataset.mode===mode)
-  for (const b of dock.children) if (b.dataset.mode) b.setAttribute('aria-pressed',b.dataset.mode===mode)
+export function toggle(p,m) {
+  const on=p.modes.includes(m), alone=p===page&&solo
+  if (!alone||!on) {
+    if (on&&p.modes.length===1) return
+    p.modes=on?p.modes.filter(o=>o!==m):[...p.modes.slice(0,2),m]
+    if (p===page) p.modes.sort((a,b)=>order.indexOf(a)-order.indexOf(b))
+    save()
+  }
+  if (p!==page) return sidebar()
+  if (!mobile.matches) solo=null
+  arrive()
 }
-function render() {
-  const previous=main.querySelector('.doc')
-  if (previous?.clientHeight) Local.set(previous.dataset.key+':scroll',previous.scrollTop)
-  solo=null
-  dispose(main)
-  main.replaceChildren()
-  sidebar()
-  const modes = mobile.matches?[...new Set([...page.modes,temporary,'Calendar'].filter(Boolean))]:temporary?[temporary]:page.modes
+function header() {
+  name.textContent=configuring?'Settings':page.name
+  document.title=name.textContent+' · Todocal'
+  title.title=mobile.matches?'Pages':configuring?'Settings':'Rename page'
+  title.setAttribute('aria-label',title.title+': '+name.textContent)
+  toggles.replaceChildren()
+  if (!configuring) for (const m of order) {
+    const b=button(toggles,views[m].icon,m,()=>toggle(page,m),'sort')
+    el(b,'span','',m)
+    b.setAttribute('aria-pressed',shown().includes(m))
+  }
   dock.replaceChildren()
-  main.classList.toggle('split',!mobile.matches&&modes.length===2)
-  const ratio = v=>main.style.setProperty('--split',v+'%')
-  ratio(page.split||50)
-  for (const [i,m] of modes.entries()) {
-    if (i&&!mobile.matches) {
-      const divider=el(main,'div','divider')
-      divider.title='Drag to resize · double-click to reset'
-      divider.ondblclick=()=>{ ratio(page.split=50); save() }
-      divider.onpointerdown=e=>{
-        const rect=main.getBoundingClientRect()
-        drag(e,dx=>{
-          const portion=(e.clientX+dx-rect.left)/rect.width
-          ratio(page.split=clamp(portion*100,18,82))
-        },save)
-      }
-    }
-    const pane=el(main,'section')
-    pane.dataset.mode=m
-    const bar=el(pane,'header')
-    const title=button(bar,views[m].icon,'Page settings',()=>configure(page),'title')
-    el(title,'span','',m==='Doc'?page.name:m)
-    const tools=el(bar,'div','tools')
-    if (mobile.matches) {
-      const b=button(dock,views[m].icon,m,()=>showMode(m))
-      b.dataset.mode=m
-      b.append(m)
-    } else if (page.modes.length===2||temporary) {
-      const expand=button(bar,temporary?Minimize2:Maximize2,temporary?'Restore layout':'Expand '+m,()=>{
-        if (temporary) return openPage(page)
-        solo=solo?null:m
-        for (const child of main.children) child.hidden=!!solo&&child!==pane
-        main.classList.toggle('split',!solo)
-        const title=solo?'Restore layout':'Expand '+m
-        expand.title=title
-        expand.setAttribute('aria-label',title)
-        expand.replaceChildren(createElement(solo?Minimize2:Maximize2))
-      })
-    }
-    const body=el(pane,'div',m.toLowerCase())
-    const state=views[m].shared?'ready':Store.pageState(page.id)
-    if (state==='ready') views[m].mount(body,tools)
-    else el(body,'p','notice muted',state==='loading'?'Loading…':'This shared page is no longer available.')
-  }
   if (mobile.matches) {
+    for (const m of new Set([...page.modes,...shown(),'Calendar'])) {
+      const b=button(dock,views[m].icon,m,()=>openPage(page,m))
+      b.setAttribute('aria-pressed',!configuring&&shown().includes(m))
+      b.append(m)
+    }
     button(dock,Plus,'Add task',quickTask,'active').append('Task')
-    showMode(modes.includes(phoneMode)?phoneMode:modes[0])
+    dock.append(format)
+    button(dock,Check,'Done',()=>document.activeElement.blur(),'done')
+    head.append(status)
+  } else {
+    head.append(format)
+    $('aside header').append(status)
   }
+}
+const shown=()=>mobile.matches?[solo||page.modes[0]]:solo?[solo]:page.modes
+sortable(toggles,'x',(from,to)=>{
+  order.splice(to,0,...order.splice(from,1))
+  page.modes=order.filter(m=>page.modes.includes(m))
+  save()
+  arrive()
+})
+function close(pane) {
+  const doc=pane.querySelector('.doc')
+  if (doc?.clientHeight) Local.set(doc.dataset.key+':scroll',doc.scrollTop)
+  dispose(pane)
+  pane.remove()
+}
+function mount(m) {
+  const pane=el(panes,'section'), bar=el(pane,'header'), tools=el(bar,'div','tools')
+  pane.dataset.mode=m
+  const body=el(pane,'div',m.toLowerCase())
+  const state=views[m].shared?'ready':Store.pageState(page.id)
+  if (state==='ready') views[m].mount(body,tools)
+  else el(body,'p','notice muted',state==='loading'?'Loading…':'This shared page is no longer available.')
+  return pane
+}
+function layout() {
+  const now=shown(), all=[...new Set([...page.modes,...now,...mobile.matches?['Calendar']:[]])]
+  const ratio=v=>panes.style.setProperty('--split',Math.min(v,now.length>2?60:82)+'%')
+  for (const pane of [...panes.children]) if (!all.includes(pane.dataset.mode)) close(pane)
+  for (const m of all) {
+    const pane=[...panes.children].find(n=>n.dataset.mode===m)||mount(m), i=now.indexOf(m)
+    pane.hidden=i<0
+    pane.style.order=i*2
+    pane.classList.toggle('first',!i&&now.length>1)
+    pane.querySelector('.expand')?.remove()
+    if (i>=0&&!mobile.matches&&(solo||now.length>1)) button(pane.firstChild,solo?Minimize2:Maximize2,solo?'Restore layout':'Expand '+m,()=>{
+      solo=solo?null:m
+      arrive()
+    },'expand')
+    if (i<1) continue
+    const divider=el(panes,'div',i>1?'divider fixed':'divider')
+    divider.style.order=i*2-1
+    if (i>1) continue
+    divider.title='Drag to resize · double-click to reset'
+    divider.ondblclick=()=>{ ratio(page.split=50); save() }
+    divider.onpointerdown=e=>{
+      const rect=panes.getBoundingClientRect()
+      drag(e,dx=>ratio(page.split=clamp((e.clientX+dx-rect.left)/rect.width*100,18,82)),save)
+    }
+  }
+  ratio(page.split||(now.length>2?34:50))
+}
+function arrive() {
+  layout()
+  header()
+  sidebar()
+  sync()
   refresh()
+}
+export function render() {
+  [...panes.children].forEach(close)
+  if (!configuring) return arrive()
+  settings(el(panes,'div','settings'))
+  header()
+  sidebar()
+  sync()
+}
+export function step(n,move) {
+  const i=pages.findIndex(p=>p.id===page.id), to=i+n
+  if (!pages[to]) return
+  if (!move) return openPage(pages[to])
+  pages.splice(to,0,...pages.splice(i,1))
+  save()
+  sidebar()
 }
 theme()
 mobile.onchange=()=>{
   compact()
+  solo=null
   if (page) render()
 }
 compact()
-$('aside header').prepend(button(null,PanelLeft,'Toggle sidebar',()=>{
-  side.classList.toggle('compact')
-  if (!mobile.matches) Store.setPref('collapsed',side.classList.contains('compact'))
-}))
-main.addEventListener('click',e=>{
-  if (!mobile.matches||side.classList.contains('compact')) return
-  side.classList.add('compact')
+$('aside header').prepend(button(null,PanelLeft,'Toggle sidebar',collapse))
+button($('footer'),SquareCheckBig,'Add task',quickTask,'task').append(el(null,'span','','Add task'))
+button($('footer'),Settings,'Settings',configure).append(el(null,'span','','Settings'))
+document.addEventListener('click',e=>{
+  if (!mobile.matches||side.classList.contains('compact')||side.contains(e.target)||e.target.closest('.title,#toast')||!e.isTrusted) return
+  compact()
   e.stopPropagation()
+  e.preventDefault()
 },true)
-button($('footer'),Settings,'Settings',settings).append(el(null,'span','','Settings'))
+let touch
+document.addEventListener('touchstart',e=>{
+  touch=null
+  if (!mobile.matches||!page||e.touches.length>1) return
+  for (let n=e.target;n&&n!==document.body;n=n.parentElement) {
+    if (n.matches('.whiteboard,input,.calendar[data-zoom=month]')||n.scrollWidth>n.clientWidth+1&&/auto|scroll/.test(getComputedStyle(n).overflowX)) return
+  }
+  touch={x:e.touches[0].clientX,y:e.touches[0].clientY,t:e.timeStamp}
+},{passive:true})
+document.addEventListener('touchmove',e=>{
+  if (touch&&e.cancelable&&Math.abs(e.touches[0].clientX-touch.x)>Math.abs(e.touches[0].clientY-touch.y)*2) e.preventDefault()
+},{passive:false})
+document.addEventListener('touchend',e=>{
+  if (!touch) return
+  const dx=e.changedTouches[0].clientX-touch.x, dy=e.changedTouches[0].clientY-touch.y
+  if (Math.abs(dx)<60||Math.abs(dx)<Math.abs(dy)*2||e.timeStamp-touch.t>600||!getSelection().isCollapsed) return
+  if (!side.classList.contains('compact')) return dx<0&&compact()
+  const tabs=[...new Set([...page.modes,...shown(),'Calendar'])], next=tabs[tabs.indexOf(shown()[0])-Math.sign(dx)]
+  if (next&&!configuring) openPage(page,next)
+  else if (dx>0) side.classList.remove('compact')
+})
+const screen=window.visualViewport
+screen.onresize=()=>{
+  document.body.style.height=mobile.matches&&screen.scale<1.01?screen.height+'px':''
+  scrollTo(0,0)
+}
+document.addEventListener('keydown',e=>{
+  if (!page||e.isComposing) return
+  const mod=(e.ctrlKey||e.metaKey)&&!e.altKey&&!e.shiftKey, arrow=e.altKey&&!e.ctrlKey&&{ArrowUp:-1,ArrowDown:1}[e.key]
+  const act=mod&&e.key.toLowerCase()==='k'?search:mod&&(e.key==='\\'||e.code==='Backslash')?collapse:mod&&e.key==='.'?quickTask
+    :arrow?()=>step(arrow,e.shiftKey):e.key==='F2'&&!configuring?()=>rename(title,page,write)
+    :e.key==='Escape'&&configuring&&!e.target.closest('aside,.quick')?()=>openPage(page):null
+  if (!act) return
+  e.preventDefault()
+  e.stopPropagation()
+  act()
+},true)
 Store.init().then(()=>{
   load()
   theme()
@@ -220,7 +236,7 @@ Store.init().then(()=>{
     if (!ev.remote) return
     if (ev.type==='overview') theme()
     if (ev.pagesChanged) load()
-    if (ev.pagesChanged||ev.id===page.id||ev.type==='cal'&&document.querySelector('[id^="day-'+ev.id+'-"]')) render()
+    if (ev.pagesChanged||!configuring&&(ev.id===page.id||ev.type==='cal'&&document.querySelector('[id^="day-'+ev.id+'-"]'))) render()
   })
   Store.join().then(p=>{
     if (!p) return
@@ -232,6 +248,7 @@ Store.init().then(()=>{
     }
     openPage(item)
   })
+  addEventListener('pagehide',()=>{ removal(); Store.flushAll() })
   setInterval(()=>{
     refresh()
     const now=keyFor(today())

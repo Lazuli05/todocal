@@ -1,76 +1,118 @@
-import { Minus, Plus, ChevronLeft, ChevronRight, ArrowLeft } from 'lucide'
-import { $, el, button, field, dialog, mobile } from './ui'
-import { page, openPage, showMode } from './app'
+import { Minus, Plus, X, ChevronLeft, ChevronRight, ArrowLeft } from 'lucide'
+import { $, el, button, field } from './ui'
+import { page, openPage } from './app'
 import { edit, dispose } from './editor'
-import { references } from './dates'
+import { references, pattern, token } from './dates'
+import { pref } from './settings'
 
-let anchor=today(), view=null, fromMonth=false, level
+let anchor=today(), view=null, fromMonth=false, level, weekends=false
+const weekend=date=>date.getDay()%6===0
+const flash=row=>{
+  row.scrollIntoView({block:'nearest'})
+  row.animate([{background:'var(--soft)'},{background:'transparent'}],{duration:1200})
+}
 export function openDate(date) {
   anchor=parseKey(date)
   view=null
+  weekends||=weekend(anchor)
   if (level===2) {
     level=1
     fromMonth=true
   }
-  if (!$('.calendar')||$('.calendar').closest('section').hidden) openPage(page,'Calendar')
-  else calendar($('.calendar'))
-  if (mobile.matches) showMode('Calendar')
-  const row = document.getElementById('day-'+date)
-  if (!row) return
-  row.scrollIntoView({block:'nearest'})
-  row.animate([{background:'var(--soft)'},{background:'transparent'}],{duration:1200})
+  if (!$('section:not([hidden])>.calendar')) openPage(page,'Calendar')
+  calendar($('.calendar'))
+  const row=document.getElementById('day-'+date)
+  if (row) flash(row)
 }
 export function quickTask() {
-  const d=dialog('Add task')
-  const form=el(d,'form')
-  const task=field(form,'text','',()=>{})
-  task.placeholder='What needs doing?'
-  task.required=true
+  const old=$('.quick')
+  if (old) return old.contains(document.activeElement)?old.remove():old.querySelector('input').focus()
+  const form=el($('main'),'form','quick')
+  let day=keyFor(today()), added
+  const task=field(form,'text','',()=>{ added=null; show() })
+  task.placeholder='What needs doing?  @fri sets the day'
   task.enterKeyHint='done'
-  const row=el(form,'div','choices')
-  const date=field(form,'date',keyFor(today()),highlight)
-  date.required=true
+  task.setAttribute('aria-label','New task')
+  const row=el(form,'div','when')
+  const days=['Today','Tomorrow'].map((label,i)=>button(row,label,label,()=>choose(keyFor(addDays(today(),i)))))
+  const label=el(row,'label','month'), text=el(label,'span'), date=field(label,'date',day,v=>v&&choose(v))
   date.setAttribute('aria-label','Task date')
-  const days=['Today','Tomorrow'].map((label,i)=>button(row,label,label,()=>{
-    date.value=keyFor(addDays(today(),i))
-    highlight()
-  }))
-  function highlight() {
-    days.forEach((b,i)=>b.classList.toggle('active',date.value===keyFor(addDays(today(),i))))
+  date.onclick=()=>date.showPicker?.()
+  const shown=button(row,'','Show the added task',()=>{ const iso=added; form.remove(); openDate(iso) },'today')
+  button(form,X,'Close',()=>form.remove())
+  function choose(iso) {
+    day=iso
+    task.value=task.value.split(/\s+/).filter(w=>!single(w)).join(' ')
+    show()
+    task.focus({preventScroll:true})
   }
-  highlight()
-  const actions=el(form,'div','actions')
-  button(actions,'Cancel','Cancel',()=>d.close())
-  el(actions,'button','primary','Add task')
+  function chip(word) {
+    const match=pattern.exec(' '+word+' ')
+    const t=match&&token(match)
+    if (t&&t.until<keyFor(today())&&!/\d|yest/i.test(word)) for (const k of ['date','until']) t[k]=keyFor(addDays(parseKey(t[k]),7))
+    return t
+  }
+  const single=word=>{ const t=chip(word); return t?.kind==='@'&&t.date===t.until&&t.date }
+  function read() {
+    let iso, html=''
+    for (const word of task.value.trim().split(/\s+/)) {
+      const t=chip(word)
+      if (!iso&&t?.kind==='@') iso=t.date
+      if (t&&single(word)===iso) continue
+      html+=t?'<span data-kind="'+t.kind+'" data-date="'+t.date+'" data-until="'+t.until+'"></span> ':escapeHtml(word)+' '
+    }
+    return {iso:iso||day,html:html.trim()}
+  }
+  function show() {
+    const {iso}=read()
+    text.textContent=fmtDay(iso)
+    date.value=iso
+    days.forEach((b,i)=>b.classList.toggle('active',iso===keyFor(addDays(today(),i))))
+    shown.hidden=!added
+    shown.textContent=added?'Added to '+relDay(added)+' · Show':''
+  }
+  form.onkeydown=e=>{ if (e.key==='Escape') form.remove() }
   form.onsubmit=e=>{
     e.preventDefault()
-    if (!task.value.trim()) return task.focus()
-    const iso=date.value
-    d.close()
-    openDate(iso)
-    const ed=document.getElementById('day-'+iso).querySelector('.editor').editor
-    const {tr,doc,schema}=ed.state
-    const line=schema.nodes.paragraph.create(null,schema.text(task.value.trim()))
-    const item=schema.nodes.taskItem.create(null,line)
-    if (doc.lastChild.type.name==='taskList') tr.insert(doc.content.size-1,item)
-    else tr.replaceWith(doc.lastChild.type.name==='paragraph'&&!doc.lastChild.content.size?doc.content.size-2:doc.content.size,doc.content.size,schema.nodes.taskList.create(null,item))
-    ed.view.dispatch(tr)
+    const {iso,html}=read()
+    if (!html) return task.value||form.remove()
+    const card=document.getElementById('day-'+iso), ed=card?.querySelector('.editor').editor
+    const t=el(null,'template')
+    t.innerHTML=ed?ed.getHTML():Store.getDay(iso)
+    while (t.content.lastElementChild?.matches('p:empty')) t.content.lastElementChild.remove()
+    let list=t.content.lastElementChild
+    if (!list?.matches('ul[data-type=taskList]')) {
+      list=el(t.content,'ul')
+      list.dataset.type='taskList'
+    }
+    const item=el(list,'li')
+    item.dataset.type='taskItem'
+    item.dataset.checked=false
+    el(item,'p').innerHTML=html
+    if (ed) ed.commands.setContent(t.innerHTML,{emitUpdate:true})
+    else Store.setDay(iso,t.innerHTML)
     Store.flushAll()
-    ed.view.dom.querySelector('ul:last-child>li:last-child')?.scrollIntoView({block:'nearest'})
+    if (card?.offsetParent) flash(card)
+    task.value=''
+    added=iso
+    show()
+    task.focus({preventScroll:true})
   }
-  task.focus()
+  show()
+  task.focus({preventScroll:true})
 }
 export function calendar(body) {
-  level??=Number(Store.getPref('calendarZoom'))||0
+  level??=Number(pref('zoom')==='last'?pref('calendarZoom'):pref('zoom'))||0
   dispose(body)
   body.observer?.disconnect()
   body.replaceChildren()
-  const pane=body.parentNode, tools=pane.querySelector('.tools')
+  const tools=body.parentNode.querySelector('.tools'), sunday=pref('weekStart')==='sun'
+  const hide=!weekends&&pref('weekend')==='false', width=hide?5:7
+  tools.replaceChildren()
   const monthly=level===2, unit=monthly?'month':'week'
   body.dataset.zoom=['detail','week','month'][level]
-  tools.hidden=monthly
-  const zoom=pane.querySelector('.calendarZoom')
-  zoom.replaceChildren()
+  body.style.setProperty('--days',width)
+  const controls=el(tools,'div','week'), zoom=el(tools,'div','calendarZoom')
   const change=n=>{
     level+=n
     fromMonth=false
@@ -83,7 +125,7 @@ export function calendar(body) {
       for (const stamp of body.querySelectorAll('.stamp')) stamp.disabled=!level
       controls.querySelector('.back')?.remove()
       measure()
-      jump(level?getMondayOfWeek(top):anchor)
+      jump(level?getWeekStart(top):anchor)
     } else {
       view=null
       calendar(body)
@@ -92,7 +134,6 @@ export function calendar(body) {
   button(zoom,Minus,'Zoom out calendar',()=>change(1)).disabled=monthly
   el(zoom,'span','',['Detail','Week','Month'][level])
   button(zoom,Plus,'Zoom in calendar',()=>change(-1)).disabled=!level
-  const controls = el(body,'div','week')
   if (fromMonth&&!monthly) button(controls,ArrowLeft,'Back to month',()=>{
     level=2
     fromMonth=false
@@ -112,16 +153,17 @@ export function calendar(body) {
   if (monthly) {
     grid=el(body,'div','monthGrid')
     const names=el(grid,'div','weekdays')
-    for (let i=0;i<7;i++) el(names,'span','weekday',DOW_SHORT[(i+1)%7])
+    for (let i=0;i<width;i++) el(names,'span','weekday',DOW_SHORT[(i+(hide||!sunday))%7])
   }
   const days=el(grid,'div','days')
   const weeks=[], keep=monthly?26:5
   let horizontal=false, month=-1, gliding=0, goal=0, frame=0, seen='', chosen=keyFor(anchor)
-  const fit=first=>days.style.setProperty('--weeks',Math.ceil(daysBetween(getMondayOfWeek(first),new Date(first.getFullYear(),first.getMonth()+1,1))/7))
+  const fit=first=>days.style.setProperty('--weeks',Math.ceil(daysBetween(getWeekStart(first),new Date(first.getFullYear(),first.getMonth()+1,1))/7))
   function makeWeek(monday) {
     const nodes=[]
     for (let i=0;i<7;i++) {
       const date=addDays(monday,i), iso=keyFor(date)
+      if (hide&&weekend(date)) continue
       if (monthly) {
         const cell=button(null,'',fmtDay(iso),()=>openDate(iso),'day')
         cell.dataset.month=date.getMonth()
@@ -146,8 +188,8 @@ export function calendar(body) {
   }
   function fillWeek(week) {
     if (monthly) return
-    week.nodes.forEach((row,i)=>{
-      const iso=keyFor(addDays(week.monday,i))
+    week.nodes.forEach(row=>{
+      const iso=row.id.slice(4)
       const area=el(row,'div','entries')
       const editor=edit(area,Store.getDay(iso),html=>Store.setDay(iso,html))
       area.onclick=e=>{ if (e.target===area) editor.commands.focus('end') }
@@ -162,9 +204,7 @@ export function calendar(body) {
   const end=n=>edge(n,horizontal?'right':'bottom')
   const steps=()=>monthly?weeks.map(w=>w.nodes[0]):weeks.flatMap(w=>w.nodes)
   const total=()=>weeks.length?end(weeks.at(-1).nodes.at(-1)):0
-  const dateOf=node=>{
-    for (const w of weeks) { const i=w.nodes.indexOf(node); if (i>=0) return addDays(w.monday,i) }
-  }
+  const dateOf=node=>parseKey(node.dataset.iso||node.id.slice(4))
   function measure() {
     horizontal=getComputedStyle(days).gridAutoFlow.startsWith('column')
   }
@@ -239,7 +279,7 @@ export function calendar(body) {
   }
   function caption(top) {
     if (monthly) return top.toLocaleDateString('en',{month:'long',year:'numeric'})
-    const first=level?top:getMondayOfWeek(top), last=addDays(first,6)
+    const first=hide?getMondayOfWeek(top):level?top:getWeekStart(top), last=addDays(first,width-1)
     const short=d=>MONTH_SHORT[d.getMonth()]
     return short(first)+' '+first.getDate()+' – '+(short(last)===short(first)?'':short(last)+' ')+last.getDate()+', '+last.getFullYear()
   }
@@ -250,17 +290,17 @@ export function calendar(body) {
     fillWeek(weeks[0])
   }
   function jump(date,smooth) {
-    const monday=getMondayOfWeek(date)
+    const monday=getWeekStart(date)
     let week=weeks.find(w=>+w.monday===+monday)
     if (!week) {
       smooth=false
       rebuild(monday)
       week=weeks[0]
     }
-    const node=monthly?week.nodes[0]:week.nodes[daysBetween(monday,date)]
+    const node=monthly?week.nodes[0]:week.nodes.find(n=>dateOf(n)>=date)||week.nodes.at(-1)
     for (let i=0;i<24&&start(node)+size()>total();i++) addAfter()
     const target=start(node)
-    if (smooth&&Math.abs(target-pos())>1) {
+    if (smooth&&!document.documentElement.classList.contains('still')&&Math.abs(target-pos())>1) {
       clearTimeout(gliding)
       view=monthly?monday:date
       const from=pos()
@@ -282,8 +322,9 @@ export function calendar(body) {
   }
   function shift(n) {
     if (monthly) return openMonth(anchor=new Date(anchor.getFullYear(),anchor.getMonth()+n,1))
-    const top=topDay(), monday=getMondayOfWeek(top)
-    jump(anchor=n<0&&+monday===+top?addDays(monday,-7):n<0?monday:addDays(monday,7),true)
+    const top=topDay(), monday=getWeekStart(top)
+    const first=steps().find(node=>dateOf(node)>=monday)
+    jump(anchor=n<0&&+dateOf(first)===+top?addDays(monday,-7):n<0?monday:addDays(monday,7),true)
   }
   function openMonth(first) {
     const rows=getComputedStyle(days).getPropertyValue('--weeks')
@@ -301,7 +342,7 @@ export function calendar(body) {
       for (const cell of days.children) cell.classList.toggle('chosen',cell.dataset.iso===chosen)
       return openMonth(new Date(date.getFullYear(),date.getMonth(),1))
     }
-    jump(level?getMondayOfWeek(date):date,true)
+    jump(level?getWeekStart(date):date,true)
   }
   days.onkeydown=e=>{
     if (e.key!=='Tab'||e.defaultPrevented||!e.target.matches('.ProseMirror')) return
@@ -345,8 +386,8 @@ export function calendar(body) {
   })
   const first=monthly?new Date(anchor.getFullYear(),anchor.getMonth(),1):anchor
   if (monthly) fit(first)
-  view??=monthly?getMondayOfWeek(first):level?getMondayOfWeek(anchor):anchor
-  rebuild(getMondayOfWeek(view))
+  view??=monthly?getWeekStart(first):level?getWeekStart(anchor):anchor
+  rebuild(getWeekStart(view))
   measure()
   jump(view)
   if (!size()) label.textContent=caption(monthly?first:view)

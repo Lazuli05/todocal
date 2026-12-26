@@ -29,6 +29,51 @@ export function drag(e, move, end=()=>{}) {
     end()
   }
 }
+export function sortable(list,axis,done,hold=()=>{}) {
+  const [side,length,client,scroll]=axis==='x'?['left','width','clientX','scrollLeft']:['top','height','clientY','scrollTop']
+  let armed
+  list.addEventListener('touchmove',e=>{ if (armed) e.preventDefault() },{passive:false})
+  list.addEventListener('pointerdown',e=>{
+    const item=e.target.closest('.sort')
+    if (!item||e.button||!e.isPrimary||e.target.closest('input,.rowActions')) return
+    const items=[...list.querySelectorAll('.sort')], from=items.indexOf(item), start=list[scroll], ended=new AbortController(), {signal}=ended
+    const lift=()=>{ armed=true; item.classList.add('held') }
+    const timer=e.pointerType==='mouse'?armed=false:setTimeout(()=>{ lift(); navigator.vibrate?.(10) },350)
+    let rects, to=from
+    addEventListener('pointermove',ev=>{
+      if (!rects) {
+        const far=Math.hypot(ev.clientX-e.clientX,ev.clientY-e.clientY)>6
+        if (!far) return
+        if (timer&&!armed) return end()
+        rects=items.map(n=>n.getBoundingClientRect())
+        list.classList.add('sorting')
+        lift()
+      }
+      const area=list.getBoundingClientRect(), edge=ev[client]-area[side]
+      if (axis==='y') list[scroll]+=edge<32?-9:edge>area[length]-32?9:0
+      const by=ev[client]-e[client]+list[scroll]-start, own=rects[from], middle=r=>r[side]+r[length]/2
+      const passed=rects.map((r,i)=>i>from?own[side]+own[length]+by>middle(r):i<from&&own[side]+by<middle(r))
+      to=from+passed.reduce((n,on,i)=>n+(on?i>from?1:-1:0),0)
+      items.forEach((n,i)=>n.style.translate=(v=>axis==='x'?v+'px':'0 '+v+'px')(i===from?by:passed[i]?(i>from?-1:1)*(own[length]+4):0))
+    },{signal})
+    const end=ev=>{
+      ended.abort()
+      clearTimeout(timer)
+      list.classList.remove('sorting')
+      item.classList.remove('held')
+      items.forEach(n=>n.style.translate='')
+      if (armed) {
+        const quiet=e=>{ e.stopPropagation(); e.preventDefault() }
+        list.addEventListener('click',quiet,{capture:true,once:true})
+        setTimeout(()=>list.removeEventListener('click',quiet,true))
+        if (ev?.type==='pointerup') to!==from?done(from,to):rects||hold(item)
+      }
+      armed=false
+    }
+    addEventListener('pointerup',end,{signal})
+    addEventListener('pointercancel',end,{signal})
+  })
+}
 export function field(parent,type,value,change) {
   const input = el(parent,'input')
   input.spellcheck=false
