@@ -321,7 +321,8 @@ const Store = (() => {
       if (document.visibilityState === "hidden") flushAll();
     });
     window.addEventListener("pagehide", flushAll);
-    setTimeout(sweepImages, 5000);
+    const orphans = loadOrphans();
+    setTimeout(() => sweepImages(orphans), 5000);
     window.addEventListener("beforeunload", (e) => {
       if (isIdle()) return;
       flushAll();
@@ -558,8 +559,7 @@ function noteDroppedImages(before, after) {
   saveOrphans(orphans);
 }
 
-async function sweepImages() {
-  const orphans = loadOrphans();
+async function sweepImages(orphans) {
   if (!orphans.size || !Store.synced() || !navigator.onLine) return;
   if (Store.getPages().some((p) => Store.pageState(p.id) !== "ready")) return;
   const used = new Set();
