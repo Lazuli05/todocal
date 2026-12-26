@@ -27,11 +27,11 @@
 - **Keyboard first**: `Ctrl+K` searches pages, notes, days and boards, `Ctrl+.` adds a task (`Pay rent @fri`), `Ctrl+\` toggles the sidebar and `Alt+↑/↓` moves between pages.
 - **Rich-text notes & checklists**: Built on **TipTap**, supporting Markdown-style shortcuts (`#`/`##`/`###` foldable headings, `-`/`[]`/`1.` lists, `---` dividers, `**bold**`, `*italic*`, `~~strike~~`), tables, `Ctrl+S` quick strikethrough, and inline resizable images compressed to WebP.
 - **Inline date tokens & live queries**:
-  - `@today`, `@fri`, `@mon-fri`, `@2027-01-01` — link any line or task directly onto calendar dates.
+  - `@today`, `@fri`, `@mon-fri`, `@2027-01-01` — link any line or task directly onto calendar dates. Weekdays mean the coming one.
   - `@!2027-01-01` — insert a live countdown chip that automatically marks itself `done` when the task is checked off or struck through.
   - `@@today`, `@@mon-fri` — embed a live query showing all tasks and notes referencing that date or range across every page.
   - `<Page name>` — jump straight to another page with clickable internal links.
-- **Shared calendar views**: Zoom smoothly between **Detail**, **Week**, and **Month** views. Every date displays both its own notes and all linked lines pulled automatically from your documents.
+- **Shared calendar views**: Zoom smoothly between **Detail**, **Week**, and **Month** views. Every date displays both its own notes and all linked lines from documents, boards and project cards. Tasks can be checked off or dragged to another day right there, and overdue ones wait in one line above today.
 - **Infinite whiteboard**: Pan-and-zoom canvas (scroll, one-finger drag, pinch, `Ctrl + scroll`, `Space` + drag) for visual planning with rich-text cards, images you paste, drop, crop and caption in place, and arrows that stick to items. `Shift + drag` selects several items, and every board action can be undone.
 - **Offline-first Firebase sync & customization**: Multi-tab Firestore local persistence, Google sign-in and passwordless email links, dark, light, system and extra themes, accent colors, fonts, text size and spacing, calendar options, and JSON backup export and import (including images).
 

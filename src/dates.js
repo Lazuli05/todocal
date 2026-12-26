@@ -1,23 +1,27 @@
 import { Node, InputRule } from '@tiptap/core'
 import { pages, openPage } from './app'
 import { openDate } from './calendar'
-import { TextSelection } from '@tiptap/pm/state'
-import { json, el, button } from './ui'
+import { legacy } from './editor'
+import { Selection, TextSelection } from '@tiptap/pm/state'
+import { DOMParser } from '@tiptap/pm/model'
+import { $, json, el, button, field } from './ui'
 import { starts } from './suggest'
 
+const week=['sunday','monday','tuesday','wednesday','thursday','friday','saturday']
+const weekday=word=>week.findIndex(d=>word===d||word===d.slice(0,3))
+const near=(date,i,way)=>addDays(date,way*((way*(i-date.getDay())+7)%7))
 function day(word) {
   if (/^\d{4}-\d\d-\d\d$/.test(word)) return keyFor(parseKey(word))===word ? parseKey(word) : null
   if (['today','day','tomorrow','yesterday'].includes(word)) return addDays(today(),word==='tomorrow'?1:word==='yesterday'?-1:0)
-  const i=['monday','tuesday','wednesday','thursday','friday','saturday','sunday'].findIndex(d=>word===d||word===d.slice(0,3))
-  if (i>=0) return addDays(getMondayOfWeek(today()),i)
+  const i=weekday(word)
+  if (i>=0) return near(today(),i,1)
 }
 const part='(\\d{4}-\\d{2}-\\d{2}|[a-z]+)'
 export const pattern=new RegExp('(?<![\\w@])(@@|@!|@)'+part+'(?:-'+part+')?\\s$','i')
 export function token([,prefix,a,b]) {
-  const start=day(a.toLowerCase()), end=b?day(b.toLowerCase()):start
-  if (!start||!end) return
-  if (end<start && !b.includes('-')) end.setDate(end.getDate()+7)
-  if (end>=start) return {kind:prefix,date:keyFor(start),until:keyFor(end)}
+  const from=weekday(a.toLowerCase()), end=day((b||a).toLowerCase())
+  const start=end&&b&&from>=0&&!/\d/.test(b)?near(end,from,-1):day(a.toLowerCase())
+  if (start&&end>=start) return {kind:prefix,date:keyFor(start),until:keyFor(end)}
 }
 export function choose(editor) {
   editor.chain().focus().command(({tr})=>{
@@ -28,8 +32,8 @@ export function choose(editor) {
   }).run()
 }
 const chip=attrs=>c=>c.insertContent([{type:'reference',attrs},{type:'text',text:' '}])
-const entry=attrs=>({name:label(attrs),run:chip(attrs)})
-const targets=q=>pages.filter(p=>starts(p.name,q)).map(p=>entry({kind:'page',target:p.id}))
+const link=attrs=>({name:label(attrs),run:chip(attrs)})
+const targets=q=>pages.filter(p=>starts(p.name,q)).map(p=>link({kind:'page',target:p.id}))
 const words=['today','tomorrow','monday','tuesday','wednesday','thursday','friday','saturday','sunday','yesterday']
 function upcoming(q) {
   if (!/^\d+(-\d+){0,2}$/.test(q)) return
@@ -40,13 +44,13 @@ function upcoming(q) {
   if (date.getDate()===d&&(!m||date.getMonth()===m-1)) return keyFor(date)
 }
 export const dates={find:/(?<![\w@])(@@|@!|@)([\w-]*)$/,items([,kind,text]) {
-  const q=text.toLowerCase(), near=upcoming(q), typed=pattern.exec(kind+q+' ')
+  const q=text.toLowerCase(), next=upcoming(q), typed=pattern.exec(kind+q+' ')
   const out=words.filter(w=>w.startsWith(q)).map(w=>{
     const date=keyFor(day(w))
     return {name:w[0].toUpperCase()+w.slice(1),hint:fmtDay(date),run:chip({kind,date,until:date})}
   })
-  const exact=!out.length&&(typed&&token(typed)||near&&{kind,date:near,until:near})
-  if (exact) out.push({...entry(exact),name:fmtDay(exact.date)+(exact.until>exact.date?' – '+fmtDay(exact.until):''),hint:relDay(exact.date)})
+  const exact=!out.length&&(typed&&token(typed)||next&&{kind,date:next,until:next})
+  if (exact) out.push({...link(exact),name:fmtDay(exact.date)+(exact.until>exact.date?' – '+fmtDay(exact.until):''),hint:relDay(exact.date)})
   if (kind!=='@') return out
   const more=[['Countdown','@!'],['Live list','@@']].filter(([name])=>starts(name,q)).map(([name,hint])=>({name,hint,run:c=>c.insertContent(hint)}))
   out.splice(q?out.length:2,0,...more)
@@ -103,31 +107,45 @@ export const Reference=Node.create({
 })
 
 const cache=new Map()
-let lines, names
+let lines, names, unfolded
+const items=root=>[...root.querySelectorAll('li[data-type=taskItem]')]
+export function plain(node) {
+  const copy=node.cloneNode(true)
+  for (const n of copy.querySelectorAll('[data-kind],[data-dt],[data-cd],.token')) n.remove()
+  return copy.textContent.trim()
+}
 function scan(k,raw,p,mode,date) {
   if (!raw) return []
   if (cache.get(k)?.raw===raw) return cache.get(k).rows
   const rows=[]
-  function read(html,id) {
-    const tpl=document.createElement('template')
-    tpl.innerHTML=html
-    const root=tpl.content
+  function read(html,it) {
+    const tpl=el(null,'template')
+    tpl.innerHTML=legacy(html)
+    const root=tpl.content, stamps=[...root.querySelectorAll('[data-date]')], tasks=items(root)
     for (const n of root.querySelectorAll('[data-kind="@@"]')) n.remove()
     for (const n of root.querySelectorAll('[data-target]')) n.textContent=label(n.dataset)
     const blocks=root.querySelectorAll('p,h1,h2,h3,h4,h5,h6,li,div,pre')
     for (const block of blocks.length?blocks:[root]) {
       if (block.querySelector('p,li,div,h1,h2,h3,pre')) continue
-      const dates=Array.from(block.querySelectorAll('[data-date]'),n=>[n.dataset.date,n.dataset.until||n.dataset.date])
+      const chips=[...block.querySelectorAll('[data-date]')], marks=chips.map(n=>[stamps.indexOf(n),n.dataset.date,n.dataset.until||n.dataset.date])
+      const dates=marks.map(([,a,b])=>[a,b])
       if (date) dates.push([date,date])
       if (!dates.length) continue
-      for (const chip of block.querySelectorAll('[data-date]')) chip.remove()
+      const key=plain(block), n=tasks.indexOf(block.closest?.('li'))
+      for (const chip of chips) chip.remove()
       const text=block.textContent.trim()
-      if (!text) continue
-      rows.push({k,p:p?.id,mode,date,id,dates,text,done:isDone(block)})
+      if (text) rows.push({k,p:p?.id,mode,date,id:it?.id,card:it?.title,dates,marks,text,plain:key,n,checked:n>=0&&tasks[n].dataset.checked==='true',done:!!it?.done||isDone(block)})
     }
   }
-  if (mode==='Whiteboard') json(raw,[]).forEach(it=>{ if(it.type==='text') read(it.html??textToHtml(it.text),it.id) })
-  else read(raw)
+  if (!mode||mode==='Doc') read(raw)
+  else for (const it of json(raw,[])) {
+    if (it.type==='text') read(it.html??textToHtml(it.text),it)
+    if (it.type!=='card') continue
+    read(it.html||'',it)
+    const at=rows.length
+    read(escapeHtml(it.title).replace(/@!?(\d{4}-\d\d-\d\d)(?!\d)/g,'<span data-date="$1"></span>'),it)
+    for (const row of rows.slice(at)) Object.assign(row,{marks:[],card:null})
+  }
   cache.set(k,{raw,rows})
   return rows
 }
@@ -137,47 +155,191 @@ function index() {
   names=current
   for (const p of pages) {
     out.push(...scan('doc:'+p.id,Store.getDoc(p.id),p,'Doc'))
-    const boardItems=Store.getItems(p.id)
-    if (boardItems.length) out.push(...scan('board:'+p.id,JSON.stringify(boardItems),p,'Whiteboard'))
+    for (const mode of ['Whiteboard','Projects']) {
+      const own=Store.getItems(p.id,mode)
+      if (own.length) out.push(...scan(mode+':'+p.id,JSON.stringify(own),p,mode))
+    }
   }
   for (const iso of Store.dayKeys()) out.push(...scan('cal:'+iso,Store.getDay(iso),null,null,iso))
   return out
 }
+
+export function patch(ed,root,quiet) {
+  const {doc,schema,tr}=ed.state, next=DOMParser.fromSchema(schema).parse(root,{preserveWhitespace:'full'})
+  const from=doc.content.findDiffStart(next.content), end=doc.content.findDiffEnd(next.content)
+  if (from===null) return
+  const extra=Math.max(0,from-Math.min(end.a,end.b)), selection=tr.selection.toJSON(), {$from}=tr.selection
+  tr.replace(from,end.a+extra,next.slice(from,end.b+extra))
+  if (tr.doc.content.size===doc.content.size) tr.setSelection(Selection.fromJSON(tr.doc,selection))
+  else if ($from.pos>=from&&$from.pos<=end.a+extra) {
+    let at
+    tr.doc.descendants((node,pos)=>{ if (at==null&&node.isTextblock&&node.eq($from.parent)) at=pos+1+$from.parentOffset })
+    if (at) tr.setSelection(TextSelection.create(tr.doc,at))
+  }
+  if (quiet) tr.setMeta('addToHistory',false).setMeta('preventUpdate',true)
+  ed.view.dispatch(tr)
+}
+const editor=l=>$(l.date?'[id="day-'+l.date+'"] .editor':l.mode==='Doc'?'.doc[data-key="'+l.p+'"] .editor':l.mode==='Projects'?'.projects [data-id="'+l.id+'"] .editor':'[id="box-'+l.id+'"] .editor')?.editor
+function source(l) {
+  const it=l.id&&Store.getItems(l.p,l.mode).find(i=>i.id===l.id), t=el(null,'template')
+  t.innerHTML=legacy(editor(l)?.getHTML()??(l.date?Store.getDay(l.date):l.id?it?.html??textToHtml(it?.text):Store.getDoc(l.p)))
+  return t
+}
+export function rewrite(l,fn) {
+  const t=source(l), ed=editor(l)
+  fn(t.content)
+  if (ed) patch(ed,t.content)
+  else if (l.date) Store.setDay(l.date,t.innerHTML)
+  else if (!l.id) Store.setDoc(l.p,t.innerHTML)
+  else {
+    const change={html:t.innerHTML,...l.mode==='Projects'&&{worked:keyFor(today())}}
+    Store.setItems(l.p,Store.getItems(l.p,l.mode).map(i=>i.id===l.id?{...i,...change}:i),l.mode)
+    const view=$('.'+l.mode.toLowerCase())
+    ;(view?.sync||view?.draw)?.()
+  }
+  refresh()
+}
+function current(l) {
+  const own=index().filter(o=>o.k===l.k&&o.id===l.id&&o.text===l.text)
+  return own.find(o=>o.n===l.n)||own[0]
+}
+export const taskOn=(iso,n)=>index().find(l=>l.date===iso&&l.n===n)
+export const movable=(l,day)=>l.date===day?l.n>=0:l.marks.some(([,a,b])=>a<=day&&b>=day)
+function toggle(l) {
+  const now=current(l)
+  if (now) rewrite(now,root=>{
+    const li=items(root)[now.n]
+    li.dataset.checked=!l.checked
+    li.querySelector('input')?.toggleAttribute('checked',!l.checked)
+  })
+  refresh()
+}
+export function append(root,item) {
+  let last=root.lastElementChild
+  while (last?.matches('p:empty')) last=last.previousElementSibling
+  if (last?.matches('ul[data-type=taskList]')) return last.append(item)
+  const list=el(null,'ul')
+  list.dataset.type='taskList'
+  list.append(item)
+  last?last.after(list):root.prepend(list)
+}
+function take(root,n) {
+  const li=items(root)[n], list=li.parentNode
+  li.remove()
+  if (!list.children.length) list.remove()
+  return li
+}
+export function move(l,day,to) {
+  const now=current(l), by=daysBetween(parseKey(day),parseKey(to)), own=now?.date===day
+  if (!now||!by) return
+  const hit=now.marks.map(([,a,b],i)=>a<=day&&b>=day?i:-1).filter(i=>i>=0)
+  const slide=(root,row,by)=>{
+    const all=root.querySelectorAll('[data-date]')
+    for (const {dataset:d} of hit.map(i=>all[row.marks[i]?.[0]]).filter(Boolean)) for (const k of ['date','until']) if (d[k]) d[k]=keyFor(addDays(parseKey(d[k]),by))
+    for (const n of all) n.textContent=label(n.dataset)
+  }
+  const bare=()=>source(now).innerHTML.replace(/(<p><\/p>)+$/,''), before=source(now).innerHTML
+  let li
+  rewrite(now,root=>{ slide(root,now,by); if (own) li=take(root,now.n) })
+  if (own) rewrite({date:to},root=>append(root,li))
+  const after=bare()
+  return ()=>{
+    const row=current(own?{...now,k:'cal:'+to}:now)
+    if (!row) return toast('That task was edited, so it stays where it is.')
+    if (own) rewrite(row,root=>{ li=take(root,row.n) })
+    const same=bare()===after
+    rewrite(now,root=>{
+      if (same) root.replaceChildren(document.createRange().createContextualFragment(before))
+      else if (own) append(root,li)
+      else slide(root,row,-by)
+    })
+  }
+}
+export function reschedule(list,to) {
+  const undo=list.map(([l,day])=>move(l,day,to)).filter(Boolean)
+  if (undo.length) toast('Moved '+(undo.length>1?undo.length+' tasks':'“'+list[0][0].text.slice(0,40)+'”')+' to '+(relDay(to).includes(' ')?fmtDay(to):relDay(to)),false,8000,'Undo',()=>undo.reverse().forEach(back=>back()))
+}
+
+export function reveal({p,mode,id,date,text,plain:key}) {
+  if (date) openDate(date)
+  else openPage(pages.find(o=>o.id===p?.id),mode)
+  const find=()=>date?$('[id="day-'+date+'"]'):id?$(mode==='Projects'?'.projects [data-id="'+id+'"]':'[id="box-'+id+'"]'):$('section[data-mode="'+mode+'"]')
+  find()?.reveal?.()
+  if (mode==='Projects'&&find()?.matches('.card:not(.open)')) find().click()
+  const root=find(), shelf=root?.closest('details')
+  if (shelf) shelf.open=true
+  const seek=()=>[...root?.querySelectorAll('p,h1,h2,h3,h4,h5,h6,pre,figcaption,td,button,span')||[]].find(n=>!n.closest('.refs')&&(key?plain(n)===key:n.textContent.trim()===text))
+  for (let i=0;i<6;i++) {
+    let head=seek()?.closest('.folded')
+    while (head?.matches('.folded')) head=head.previousElementSibling
+    head?.querySelector('.fold')?.click()
+  }
+  const line=seek()||id&&root
+  line?.scrollIntoView({block:'center'})
+  line?.animate([{background:'var(--soft)'},{background:'transparent'}],{duration:700})
+}
+function paint(root,now,draw) {
+  const state=JSON.stringify([names,now])
+  if (root.state===state) return
+  const at=[...root.querySelectorAll('input,button,summary')].indexOf(document.activeElement)
+  root.state=state
+  root.replaceChildren()
+  draw()
+  if (at>=0) root.querySelectorAll('input,button,summary')[at]?.focus({preventScroll:true})
+}
+function entry(root,l,day,prefix='') {
+  const p=pages.find(p=>p.id===l.p), from=l.date?fmtDay(l.date):l.card||p?.name||''
+  const li=el(root,'li',l.done?'done':'')
+  Object.assign(li,{line:l,day})
+  if (l.n>=0) {
+    li.dataset.checked=l.checked
+    const box=field(el(li,'label'),'checkbox','on',()=>toggle(l))
+    box.checked=l.checked
+    box.ariaLabel=l.text
+  }
+  const body=el(li,'div')
+  el(body,'p','',l.text)
+  button(body,prefix+from,'Open '+from)
+  body.onclick=()=>reveal({...l,p})
+}
 export function references(root,start,end,skip) {
   root.update=()=>{
-    root.replaceChildren()
     const hits=[]
     for (const l of lines??=index()) {
       if (l.k===skip) continue
       const dates=l.dates.filter(([a,b])=>a<=end&&b>=start)
       if (dates.length) hits.push({...l,first:dates.sort()[0][0]})
     }
-    if (root.classList.contains('previewLines')) {
-      if (hits.length) {
-        el(root,'b','',hits.length)
-        for (const l of hits.slice(0,3)) el(root,'span',l.done?'done':'',l.text)
-        root.parentElement.title=fmtDay(start)+'\n'+hits.map(l=>l.text).join('\n')
-      }
-      return
-    }
     if (!skip) hits.sort((a,b)=>a.first.localeCompare(b.first))
-    if (!hits.length&&!skip) el(root,'span','muted','No entries')
-    for (const l of hits) {
-      const p=pages.find(p=>p.id===l.p)
-      const source=l.date?fmtDay(l.date):p?.name
-      const b=button(root,l.text,'Open '+source,()=>{
-        if (l.date) return openDate(l.date)
-        openPage(p,l.mode)
-        const dest=l.id?document.getElementById('box-'+l.id):document.querySelector('.doc')
-        dest?.reveal?.()
-        const line=[...dest?.querySelectorAll('p,h1,h2,h3')||[]].find(n=>n.textContent.includes(l.text))
-        line?.scrollIntoView({block:'center'})
-        line?.animate([{background:'var(--soft)'},{background:'transparent'}],{duration:1600})
-      },l.done?'done':'')
-      el(b,'small','',!skip&&start!==end&&!l.date?fmtDay(l.first)+' · '+source:source)
-    }
+    paint(root,hits,()=>{
+      if (root.classList.contains('previewLines')) {
+        root.parentElement.title=fmtDay(start)+hits.map(l=>'\n'+l.text).join('')
+        if (hits.length) el(root,'b','',hits.length)
+        for (const l of hits.slice(0,3)) Object.assign(el(root,'span',l.done?'done':'',l.text),{line:l,day:start})
+        return
+      }
+      if (!hits.length&&!skip) el(root,'span','muted','No entries')
+      for (const l of hits) entry(root,l,skip&&start,!skip&&start!==end&&!l.date?fmtDay(l.first)+' · ':'')
+    })
   }
-  queueMicrotask(()=>{ if(root.isConnected) root.update() })
+  if (root.isConnected) root.update()
+  else queueMicrotask(()=>{ if(root.isConnected) root.update() })
+}
+export function overdue(root,iso) {
+  root.ontoggle=()=>unfolded=root.open
+  root.update=()=>{
+    const now=keyFor(today()), last=l=>l.dates.reduce((a,[,b])=>b>a?b:a,'')
+    const late=iso!==now?[]:(lines??=index()).filter(l=>l.n>=0&&!l.done&&last(l)<now).sort((a,b)=>last(a).localeCompare(last(b)))
+    root.hidden=!late.length
+    paint(root,late,()=>{
+      if (!late.length) return
+      el(root,'summary','',late.length+' overdue')
+      root.open=!!unfolded
+      for (const l of late) entry(root,l,last(l),l.date?'':fmtDay(last(l))+' · ')
+      button(root,'Move all to today','Move all to today',()=>reschedule(late.map(l=>[l,last(l)]),now))
+    })
+  }
+  root.update()
 }
 export function refresh() {
   lines=null

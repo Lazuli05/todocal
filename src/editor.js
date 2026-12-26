@@ -124,7 +124,7 @@ const Controls=Extension.create({
     }
   }
 })
-function legacy(html) {
+export function legacy(html) {
   if (!html) return ''
   if (!html.includes('checklist')&&!html.includes('<div')) return html
   const t=el(null,'template')

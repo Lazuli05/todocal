@@ -245,9 +245,10 @@ Store.init().then(()=>{
       for (const pane of [...panes.children]) pane.lastChild?.sync?pane.lastChild.sync():['Tracker','Projects'].includes(pane.dataset.mode)&&close(pane)
       return arrive()
     }
+    if (ev.type==='cal') return $('.calendar')?.sync?.()
     if (ev.type==='overview') theme()
     if (ev.pagesChanged) load()
-    if (ev.pagesChanged||!configuring&&(ev.id===page.id||ev.type==='cal'&&document.querySelector('[id^="day-'+ev.id+'-"]'))) render()
+    if (ev.pagesChanged||!configuring&&ev.id===page.id) render()
   })
   Store.join().then(p=>{
     if (!p) return
