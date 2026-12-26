@@ -1,13 +1,15 @@
-import { Plus, Search, Users, Ellipsis, Pencil, Link, CopyPlus, Trash2, CalendarDays, Download } from 'lucide'
+import { Plus, Search, Users, Ellipsis, Pencil, Link, CopyPlus, Trash2, CalendarDays, Download, Undo2 } from 'lucide'
 import { $, el, template, button, field, sortable, download, title, mobile } from './ui'
 import { rename as retitle } from './list'
 import { views, pages, page, configuring, save, compact, openPage, toggle, arrange, filled, write, heading } from './app'
 import { markdown } from './editor'
 import { plain, reveal, counter } from './dates'
 
-const nav=$('nav'), side=$('aside'), found=el(null,'div','found')
+const nav=$('nav'), side=$('aside'), found=el(null,'div','found'), gone=el(null,'div','gone')
 const box=el(null,'label','search')
 nav.before(box,found)
+nav.after(gone)
+gone.role='status'
 box.append(button(null,Search,'Search',()=>search()))
 const query=field(box,'text','',find,'Search pages and notes')
 query.placeholder='Search'
@@ -53,8 +55,25 @@ function create() {
   rename($('.title'),p,write)
 }
 export function removal() {
+  for (const {p} of forget()) if (!pages.some(o=>o.id===p.id)) Store.deletePage(p.id)
+}
+function forget() {
+  const all=doomed
   clearTimeout(timer)
-  for (const {p} of doomed.splice(0)) if (!pages.some(o=>o.id===p.id)) Store.deletePage(p.id)
+  doomed=[]
+  gone.replaceChildren()
+  return all
+}
+function restore() {
+  const all=forget().reverse()
+  Local.set('doomed','[]')
+  for (const {p,i,spare} of all) {
+    const extra=pages.findIndex(o=>o.id===spare.id&&!filled(o.id).length)
+    if (extra>=0) pages.splice(extra,1)
+    if (!pages.some(o=>o.id===p.id)) pages.splice(i,0,p)
+  }
+  save()
+  openPage(pages.find(o=>o.id===all[0].p.id))
 }
 function remove(p) {
   const i=pages.findIndex(o=>o.id===p.id), spare=pages.length===1&&{id:uid(),name:'Notes',modes:['Doc','Calendar']}
@@ -63,21 +82,13 @@ function remove(p) {
   if (spare) pages.push(spare)
   save()
   p.id===page.id?openPage(pages[Math.min(i,pages.length-1)]):sidebar()
+  if (mobile.matches) side.classList.remove('compact')
   doomed.push({p,i,spare})
   Local.set('doomed',JSON.stringify(doomed.map(({p})=>p.id)))
   clearTimeout(timer)
   timer=setTimeout(removal,9000)
-  toast(doomed.length>1?doomed.length+' pages deleted':(Store.isGuest(p.id)?'Removed “':'Deleted “')+p.name+'”',false,8000,'Undo',()=>{
-    clearTimeout(timer)
-    Local.set('doomed','[]')
-    for (const {p,i,spare} of doomed.splice(0).reverse()) {
-      const extra=pages.findIndex(o=>o.id===spare.id&&!filled(o.id).length)
-      if (extra>=0) pages.splice(extra,1)
-      if (!pages.some(o=>o.id===p.id)) pages.splice(i,0,p)
-    }
-    save()
-    openPage(pages.find(o=>o.id===p.id))
-  })
+  gone.replaceChildren(el(null,'span','',doomed.length>1?doomed.length+' pages deleted':(Store.isGuest(p.id)?'Removed “':'Deleted “')+p.name+'”'))
+  button(gone,Undo2,'Undo delete',restore).append(el(null,'span','','Undo'))
 }
 function share(p) {
   const link=Store.share(p)

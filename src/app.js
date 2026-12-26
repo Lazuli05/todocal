@@ -1,5 +1,5 @@
 import { PanelLeft, Menu, ArrowLeft, Settings, Plus, Check, SquareCheckBig, FileText, CalendarDays, PanelsTopLeft, CalendarCheck2, Layers, Maximize2, Minimize2 } from 'lucide'
-import { $, el, icon, button, drag, sortable, json, title as show, mobile } from './ui'
+import { $, el, icon, button, drag, sortable, json, lifted, title as show, mobile } from './ui'
 import { edit, toolbar, dispose, sync } from './editor'
 import { board } from './board'
 import { calendar, quickTask } from './calendar'
@@ -87,7 +87,7 @@ export function toggle(p,m) {
   p.modes=on?p.modes.filter(o=>o!==m):[...p.modes,m]
   if (here) {
     p.modes.sort((a,b)=>order.indexOf(a)-order.indexOf(b))
-    adding=on
+    adding=on||!filled(p.id).length
   }
   save()
   if (!here) return sidebar()
@@ -110,11 +110,16 @@ function header() {
   const held=toggles.contains(document.activeElement)&&document.activeElement.title
   heading()
   toggles.replaceChildren()
+  toggles.classList.toggle('fresh',!configuring&&!!adding&&!filled(page.id).length)
   if (!configuring) {
     for (const m of order) {
       const on=page.modes.includes(m)
       if (!on&&!adding) continue
-      const b=button(toggles,views[m].icon,m,()=>on&&(solo||!shown().includes(m))?pick(m):toggle(page,m),on?'sort':'off')
+      const b=button(toggles,views[m].icon,m,()=>{
+        if (!mobile.matches) return on&&(solo||!shown().includes(m))?pick(m):toggle(page,m)
+        if (!on) toggle(page,m)
+        openPage(page,m)
+      },on?'sort':'off')
       el(b,'span','',m)
       b.setAttribute('aria-pressed',shown().includes(m))
     }
@@ -278,11 +283,12 @@ document.addEventListener('touchstart',e=>{
   touch=null
   if (!mobile.matches||!page||e.touches.length>1) return
   for (let n=e.target;n&&n!==document.body;n=n.parentElement) {
-    if (n.matches('.whiteboard,input,.calendar[data-zoom=month]')||n.scrollWidth>n.clientWidth+1&&/auto|scroll/.test(getComputedStyle(n).overflowX)) return
+    if (n.matches('input,.calendar[data-zoom=month]')||getComputedStyle(n).touchAction==='none'||n.scrollWidth>n.clientWidth+1&&/auto|scroll/.test(getComputedStyle(n).overflowX)) return
   }
   touch={x:e.touches[0].clientX,y:e.touches[0].clientY,t:e.timeStamp,shut:side.matches('.compact')}
 },{passive:true})
 document.addEventListener('touchmove',e=>{
+  if (lifted) touch=null
   if (!touch) return
   const dx=e.touches[0].clientX-touch.x, dy=e.touches[0].clientY-touch.y, across=Math.abs(dx)>Math.abs(dy)*2, wide=side.offsetWidth
   if (touch.pull==null&&Math.hypot(dx,dy)>8) touch.pull=across&&!selecting()&&(touch.shut?dx>0&&!beside(dx):dx<0)
@@ -326,6 +332,7 @@ Store.init().then(()=>{
   const later=debounce(refresh,160)
   Store.onChange(ev=>{
     later()
+    if (toggles.matches('.fresh')&&filled(page.id).length) header()
     if (!ev.remote) return
     if (ev.type==='page') {
       if (ev.id!==page.id||configuring) return

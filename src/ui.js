@@ -14,8 +14,9 @@ export function template(html) {
   return t
 }
 export function title(node,name) {
-  const word=name.search(/ .{0,11}$/), cut=name.length<19?0:word<0?name.length-9:word
-  node.replaceChildren(el(null,'i','',name.slice(0,cut)),name.slice(cut))
+  if (node.textContent===name) return
+  const word=name.search(/ .{0,11}$/), cut=name.length<19?name.length:word<0?name.length-9:word
+  node.replaceChildren(el(null,'i','',name.slice(0,cut)),el(null,'i','',name.slice(cut)))
 }
 export const icon=i=>createElement(i,{width:16,height:16,'stroke-width':1.7})
 export function button(parent, sign, title, click, cls='') {

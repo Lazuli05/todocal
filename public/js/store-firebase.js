@@ -163,7 +163,7 @@ const Store = (() => {
       if (!mine?.size) edits.delete(target);
       if (lastError && !failed.size) {
         lastError = "";
-        toastEl.hidden = true;
+        if (toastEl.matches(".error")) closeToast();
       }
     }, (e) => {
       failed.add(target);

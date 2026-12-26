@@ -5,7 +5,7 @@
 <h1 align="center">Todocal</h1>
 
 <p align="center">
-  <b>A personal notes, to-do list, calendar, and whiteboard workspace synced in real time.</b><br>
+  <b>A personal workspace for notes, tasks, calendar, whiteboards, habits and projects, synced in real time.</b><br>
   JavaScript &amp; TipTap · Firebase Auth &amp; Firestore · Offline-first · Bundled with esbuild.
 </p>
 
@@ -23,17 +23,31 @@
 
 ## Highlights
 
-- **Flexible split-pane pages**: Organize work across custom sidebar pages, showing up to three views side by side (**Doc**, **Calendar**, or **Whiteboard**) under one header with a single formatting toolbar. Pages rename in place, reorder by dragging and delete with Undo. `+` in the header adds a view, the dividers drag or take arrow keys, and narrow windows fold the sidebar first, then show fewer views at once. On a phone, pages follow your finger in from the left and views sit in a dock.
-- **Keyboard first**: `Ctrl+K` searches pages, notes, days and boards, `Ctrl+.` adds a task (`Pay rent @fri`), `Ctrl+\` toggles the sidebar and `Alt+↑/↓` moves the block or list item under the caret, or switches pages outside text. `Ctrl+Enter` checks a task or folds a heading.
-- **Rich-text notes & checklists**: Built on **TipTap**, supporting Markdown-style shortcuts (`#`/`##`/`###` foldable headings, `-`/`[]`/`1.` lists, `---` dividers, `**bold**`, `*italic*`, `~~strike~~`), tables, `Ctrl+S` quick strikethrough, and inline resizable images with captions, compressed to WebP. Blocks drag by a handle in the margin, pasted Markdown is formatted, copying gives Markdown as plain text, and a page exports to `.md`.
-- **Inline date tokens & live queries**:
-  - `@today`, `@fri`, `@mon-fri`, `@2027-01-01` — link any line or task directly onto calendar dates. Weekdays mean the coming one.
-  - `@!2027-01-01` — insert a live countdown chip that automatically marks itself `done` when the task is checked off or struck through.
-  - `@@today`, `@@mon-fri` — embed a live query showing all tasks and notes referencing that date or range across every page.
-  - `<Page name>` — jump straight to another page with clickable internal links.
-- **Shared calendar views**: Zoom smoothly between **Detail**, **Week**, and **Month** views. Every date displays both its own notes and all linked lines from documents, boards and project cards. Tasks can be checked off or dragged to another day right there, or moved with `Alt` + arrow keys, and overdue ones wait in one line above today.
-- **Infinite whiteboard**: Pan-and-zoom canvas (scroll, one-finger drag, pinch, `Ctrl + scroll`, `Space` + drag) for visual planning with rich-text cards, images you paste, drop, crop and caption in place, and arrows that stick to items. `Shift + drag` selects several items, and every board action can be undone.
-- **Offline-first Firebase sync & customization**: Multi-tab Firestore local persistence, Google sign-in and passwordless email links, dark, light, system and extra themes, accent colors, fonts, text size and spacing, calendar options, and JSON backup export and import (including images).
+- **Pages made of views**: a page shows any of **Doc**, **Calendar**, **Whiteboard**, **Tracker** and **Projects**, up to three side by side under one header. `+` adds a view, views reorder by dragging and dividers drag or take arrow keys. Pages rename in place, reorder, duplicate, share, export to `.md` and delete with Undo. Narrow windows fold the sidebar first, then show fewer views. On a phone the page list slides in from the left and views sit in a dock.
+- **Doc**: rich text on TipTap with Markdown shortcuts, foldable headings, checklists, highlights, tables edited in place and resizable images with captions. Blocks drag by a handle in the margin, pasted Markdown is formatted and copying gives Markdown as plain text.
+- **Dates anywhere**: `@fri` links a line to a day, `@!2027-01-01` counts down to one, `@@mon-fri` lists everything on those days and `<Page name>` links a page.
+- **Calendar**: one calendar shared by all pages, zooming between Detail, Week and Month. A day shows its own notes and every line linked to it from documents, boards and project cards. Tasks are checked off or dragged to another day right there, and overdue ones wait in one line above today.
+- **Whiteboard**: an endless canvas of text cards, images you crop and caption in place, and arrows that stick to items.
+- **Projects**: cards move between a few focus slots, a shelf and Done. A slot named `Creative 2` holds two cards.
+- **Tracker**: a row of days per habit, with goals written in the name: `Run 3x/week`, `Water 8`, `Sleep 7.5h`. Rest days keep the streak.
+- **Offline first**: edits are kept in the browser and sync through Firestore when you are online. Themes, accent, fonts, spacing and calendar options are in Settings, with JSON backup export and import.
+
+### Shortcuts
+
+Settings lists them all. The main ones:
+
+| Keys | Action |
+|---|---|
+| `Ctrl+K` | Search pages, notes, days, boards, habits and projects |
+| `Ctrl+.` | Add a task, like `Pay rent @fri` |
+| `Ctrl+\` | Show or hide the sidebar |
+| `F2` | Rename the page |
+| `Alt+↑/↓` | Move the block or list item; outside text, change page (with `Shift`, move the page) |
+| `Alt+arrows` | On a calendar task, move it to another day |
+| `Ctrl+Enter` | Check a task or fold a heading |
+| `Ctrl+S` | Strike through the selection or line |
+| `/` `@` `<` | Insert a block, a date or a page link |
+| `Ctrl+scroll`, `Space`+drag, `Shift`+drag | Zoom, pan and select on the whiteboard |
 
 <p align="center">
   <img src="docs/screenshots/week.png" alt="Todocal weekly calendar view showing cross-page references and daily checklist items" width="49%">
@@ -46,16 +60,14 @@
 
 ```mermaid
 flowchart LR
-    A[TipTap Docs + Whiteboard] --> B[Inline Token Parser]
-    B --> C[Date Refs · Countdowns · Live Queries]
-    C --> D[Shared Calendar Views]
-    A --> E[Debounced Store]
-    D --> E
-    E --> F[(Firestore + Local Cache)]
-    F --> G[Real-Time Multi-Device Sync]
+    A[Views] --> B[Store]
+    B --> C[(Firestore + local cache)]
+    C --> B
+    B --> D[Date and page link index]
+    D --> A
 ```
 
-Each page's document, whiteboard state, and calendar day notes are stored under the authenticated user's `users/{uid}` path in Cloud Firestore: the page list and preferences in `meta/overview`, each page's document and whiteboard in `pages/{pageId}`, day notes grouped by month in `cal/{YYYY-MM}`, and uploaded images, compressed client-side to WebP, in `img`. Inline tokens (`@`, `@!`, `@@`, `<Page>`) are scanned client-side with a per-key cache so calendar days and live queries stay instantly in sync without extra database reads.
+Everything is stored under the authenticated user's `users/{uid}` path in Cloud Firestore: the page list and preferences in `meta/overview`, each page's document and the items of its other views in `pages/{pageId}`, day notes grouped by month in `cal/{YYYY-MM}`, and uploaded images, compressed client-side to WebP, in `img`. Edits are saved a second after typing stops, only the fields that changed are written, and edits from other devices are merged in. Date and page links are indexed in the browser, so calendar days and live lists need no extra reads.
 
 ---
 
@@ -70,10 +82,11 @@ Requires [Node.js](https://nodejs.org/) (and the [Firebase CLI](https://firebase
 ```powershell
 git clone https://github.com/Lazuli05/todocal.git
 cd todocal
-npm install
+npm ci
 npm run build      # bundles src/app.js -> public/js/app.js via esbuild
 npm run dev        # demo at http://localhost:4173 with an in-browser store, no sign-in
-npm test           # builds and runs Playwright end-to-end tests
+npm test           # builds and runs the Playwright tests in Microsoft Edge
+npm run shots      # screenshots of the running demo into test-results/shots
 ```
 
 To deploy to Firebase Hosting and update Firestore rules:
@@ -88,33 +101,32 @@ firebase deploy
 
 | Path | Description |
 |---|---|
-| `src/app.js` | Application shell: view registry, page header, split layouts and shortcuts |
+| `src/app.js` | Shell: views, page header, split panes, phone gestures and global shortcuts |
 | `src/sidebar.js` | Page list, page actions and search |
+| `src/settings.js` | Themes, settings, backup export and import |
+| `src/ui.js` | DOM helpers, dragging and sorting shared by every view |
+| `src/editor.js` | TipTap editor, toolbar, selection bar and block moving |
+| `src/table.js`, `src/images.js`, `src/suggest.js` | Tables, images and the `/` `@` `<` list inside the editor |
+| `src/markdown.js` | Markdown to notes and back, and clean-up of pasted HTML |
+| `src/dates.js` | Date and page links, live lists, overdue tasks and moving tasks between days |
 | `src/calendar.js` | Detail, week and month calendar, quick task |
-| `src/settings.js` | Theme, settings view, backup export and import |
-| `src/ui.js` | Small DOM helpers shared by every view |
-| `dev/` | Demo server and the in-browser store used by it and the tests |
-| `src/editor.js` | TipTap rich-text editor, Markdown shortcuts and foldable headings |
-| `src/markdown.js` | Markdown to notes and back, for paste, copy and page export |
-| `src/table.js` | Tables edited in place: handles, resizing, reordering and the cell strip |
-| `src/images.js` | Image paste, drop, upload placeholders and WebP compression |
-| `src/suggest.js` | Inline suggestion list behind `@`, `/` and `<` |
-| `src/dates.js` | Inline `@date`, `@!countdown`, `@@query`, and `<Page>` token engine and cross-page reference scanner |
-| `src/board.js` | Infinite pan-and-zoom whiteboard canvas (text boxes, croppable images, arrows) |
-| `src/camera.js`, `src/snap.js`, `src/shapes.js`, `src/photo.js`, `src/clip.js` | Whiteboard parts: view, guides, geometry, images, clipboard |
-| `src/list.js` | What Projects and Tracker share: dragging, renaming, adding, colours |
-| `src/history.js` | Undo and redo for the board, Projects and Tracker |
-| `public/index.html` | App entry point, Firebase Auth & Firestore bootstrap |
-| `public/css`, `public/js` | Stylesheet, core utilities, Firestore sync layer (`store-firebase.js`), and bundled JS output |
-| `firestore.rules` | Verified-email Firestore security rules for owners and shared-page members |
-| `tests/` | End-to-end Playwright test suite |
+| `src/board.js` | Whiteboard, with `camera.js` (pan and zoom), `snap.js` (guides), `shapes.js` (geometry), `photo.js` (crop, caption) and `clip.js` (clipboard) |
+| `src/projects.js`, `src/tracker.js` | Projects and Tracker, built on `src/list.js` |
+| `src/history.js` | Undo and redo for Whiteboard, Projects and Tracker |
+| `public/index.html` | Entry point, sign-in and Firebase setup |
+| `public/js/core.js` | Date helpers, local storage and messages |
+| `public/js/store-firebase.js` | Saving, syncing, sharing and image storage |
+| `public/css/app.css` | All styles |
+| `firestore.rules` | Access and size limits for owners and members of shared pages |
+| `dev/` | Demo server, its in-browser store and the screenshot script |
+| `tests/` | Playwright tests |
 
 ---
 
 ## Privacy & Data
 
 - **Per-user isolation**: `firestore.rules` restricts reads and writes to the signed-in owner (`request.auth.uid == uid` with verified email), except for shared pages and images.
-- **Shared pages**: **Page actions (⋯) → Share** copies a link holding a secret token. Opening it while signed in adds that account to the page's `members`, who can edit its document and whiteboard. Only the owner can delete it. Calendar day notes stay private. Edits sync as whole pages, so if two people type at once the last save wins. Any signed-in user who knows an image's random ID can load that image.
-- **Per-user limits**: The rules cap each user at 250 MB of images, using a counter in `users/{uid}/meta/usage` that every image create/delete must update in the same batch, plus 200 listed pages and 500 whiteboard items per page. Images no longer used by any note are deleted the next time the app opens.
+- **Shared pages**: **Page actions (⋯) → Share** copies a link holding a secret token. Opening it while signed in adds that account to the page's `members`, who can edit everything on it. Only the owner can delete it. Calendar day notes stay private. Items on boards, trackers and projects merge, but if two people type in the same document at once the last save wins. Any signed-in user who knows an image's random ID can load that image.
+- **Per-user limits**: The rules cap each user at 250 MB of images, using a counter in `users/{uid}/meta/usage` that every image create/delete must update in the same batch, plus 200 listed pages and 500 items per page over all its views. Images no longer used by any note are deleted the next time the app opens.
 - **Offline persistence**: Uses Firestore's multi-tab IndexedDB cache so edits remain available offline and sync automatically on reconnect.
 - **Full export**: Export your entire workspace (notes, calendar, whiteboards, and embedded images) to a single `.json` file from **Settings → Export**, and import one next to your existing pages.

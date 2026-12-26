@@ -18,18 +18,36 @@ const syncEl = document.getElementById("sync");
 const toastEl = document.getElementById("toast");
 const toastMsg = document.getElementById("toast-msg");
 const toastBtn = document.getElementById("toast-btn");
+const toasts = [];
 let toastTimer;
-document.getElementById("toast-x").onclick = () => { toastEl.hidden = true; };
+document.getElementById("toast-x").onclick = () => closeToast();
 
-function toast(msg, isError, ms, label, act) {
+function showToast() {
+  const [top] = toasts;
   clearTimeout(toastTimer);
-  toastMsg.textContent = msg;
-  toastBtn.hidden = !label;
-  toastBtn.textContent = label || "";
-  toastBtn.onclick = () => { toastEl.hidden = true; act(); };
-  toastEl.classList.toggle("error", !!isError);
-  toastEl.hidden = false;
-  if (ms !== 0 && !isError) toastTimer = setTimeout(() => { toastEl.hidden = true; }, ms || 6000);
+  toastEl.hidden = !top;
+  if (!top) return;
+  toastMsg.textContent = top.msg;
+  toastBtn.hidden = !top.act;
+  toastBtn.textContent = top.label || "";
+  toastBtn.onclick = () => { closeToast(top); top.act(); };
+  toastEl.classList.toggle("error", !!top.isError);
+  if (top.until) toastTimer = setTimeout(closeToast, top.until - Date.now(), top);
+}
+
+function closeToast(top = toasts[0]) {
+  const now = Date.now();
+  toasts.splice(0, toasts.length, ...toasts.filter((t) => t !== top && (!t.until || t.until > now)));
+  showToast();
+}
+
+function toast(msg, isError, ms = 6000, label, act) {
+  const at = Date.now(), [last] = toasts, next = { msg, isError, label, act, at, until: ms && !isError && at + ms };
+  if (last?.act) last.until &&= last.at + 20000;
+  else toasts.shift();
+  toasts.unshift(next);
+  showToast();
+  return next;
 }
 
 function escapeHtml(s) {

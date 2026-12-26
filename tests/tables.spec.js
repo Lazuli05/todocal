@@ -195,6 +195,30 @@ test.describe('tables on a phone',()=>{
     await swipe(grip.x+grip.width/2,grip.y+grip.height/2,40)
     expect(await height()).toBeGreaterThan(was+30)
   })
+  test('resizing a column or an image by touch leaves the page list closed',async({page:p,context})=>{
+    const cdp=await context.newCDPSession(p), pull=async(selector,by)=>{
+      const b=await p.locator(selector).first().boundingBox(), y=b.y+b.height/2
+      await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:b.x+b.width/2,y}]})
+      for (let i=1;i<=6;i++) await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:b.x+b.width/2+by*i/6,y}]})
+      await expect(p.locator('nav')).toBeHidden()
+      await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]})
+      await p.waitForTimeout(250)
+      await expect(p.locator('nav')).toBeHidden()
+      await expect(p.locator('.doc')).toBeVisible()
+    }
+    const width=selector=>p.locator(selector).first().evaluate(n=>n.offsetWidth)
+    await p.evaluate(()=>document.querySelector('.doc .editor').editor.commands.setContent('<table><tr><td><p>a</p></td><td><p>b</p></td></tr></table><figure source="data:image/gif;base64,R0lGODlhAQABAAAAACw=" size="30" align="left"></figure><p>end</p>'))
+    await p.locator('.doc p').last().tap()
+    await p.locator('td').first().tap()
+    const cell=await width('td')
+    await pull('.edge.col',145)
+    expect(await width('td')).toBeGreaterThan(cell+100)
+    await p.evaluate(()=>{ const ed=document.querySelector('.doc .editor').editor; ed.state.doc.descendants((n,at)=>{ if (n.type.name==='picture') ed.chain().focus().setNodeSelection(at).run() }) })
+    await expect(p.locator('.ProseMirror-selectednode')).toBeVisible()
+    const frame=await width('.frame')
+    await pull('.grip:not(.left)',90)
+    expect(await width('.frame')).toBeGreaterThan(frame+60)
+  })
   test('the block menu shows part of the next row',async({page:p})=>{
     await p.keyboard.type('/')
     const cut=await p.locator('.suggest').evaluate(list=>{
