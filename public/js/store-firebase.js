@@ -492,6 +492,7 @@ const Store = (() => {
       emit({ type: "overview" });
     },
     isGuest,
+    isShared: (id) => isGuest(id) || !!pagesMap.get(id)?.share,
     pageState: (id) => (!isGuest(id) || pagesMap.has(id) ? "ready" : guestWatches.has(id) ? "loading" : "gone"),
     share({ id, name, modes }) {
       if (!isGuest(id)) {

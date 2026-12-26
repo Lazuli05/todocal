@@ -327,7 +327,7 @@ Store.init().then(()=>{
   $('#loading').hidden=true
   side.hidden=main.hidden=false
   render()
-  const later=debounce(refresh,160)
+  const later=debounce(()=>{ refresh(); sidebar() },160)
   Store.onChange(ev=>{
     later()
     if (toggles.matches('.fresh')&&filled(page.id).length) header()

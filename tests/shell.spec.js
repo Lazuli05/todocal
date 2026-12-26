@@ -206,8 +206,11 @@ test('a failed read of older notes does not start an empty workspace',async({pag
 test('sharing a page copies a link and keeps the page when it is emptied',async({page:p})=>{
   await p.evaluate(()=>{ navigator.clipboard.writeText=async text=>{ window.copied=text } })
   await p.keyboard.type('Plan')
+  const people=p.locator('nav .current .page svg circle')
+  await expect(people).toHaveCount(0)
   await p.locator('nav .current [title="Page actions"]').click()
   await p.locator('[title="Copy share link"]').click()
+  await expect(people).toBeVisible()
   await expect(p.locator('#toast')).toContainText('Link copied')
   const saved=()=>p.evaluate(()=>JSON.parse(localStorage.getItem('fb:pages:planner')))
   const {share,doc}=await saved()
@@ -218,6 +221,9 @@ test('sharing a page copies a link and keeps the page when it is emptied',async(
   expect((await saved()).doc).toContain('fbimg:abc_test"')
   await p.evaluate(()=>{ Store.setDoc('planner',''); return Store.flushAll() })
   expect((await saved()).share).toEqual(share)
+  await p.reload()
+  await expect(people).toBeVisible()
+  await expect(p.locator('nav .page svg circle')).toHaveCount(1)
 })
 test('opening a share link adds the page, saves edits to its owner and can only remove it',async({page:p})=>{
   const token='0123456789abcdef0123', key='fb:owner/pages:planner'
@@ -226,6 +232,7 @@ test('opening a share link adds the page, saves edits to its owner and can only 
   await p.goto(link)
   const current=p.locator('nav .current .page')
   await expect(current).toHaveText('Notes (shared)')
+  await expect(current.locator('svg circle')).toBeVisible()
   await expect(p).toHaveURL('http://localhost/')
   await expect(p.locator('.doc')).toContainText('Trip')
   await p.locator('.doc .ProseMirror').click()
@@ -592,8 +599,8 @@ test('the save status is readable and errors stay until dismissed',async({page:p
 })
 test('a page is exported as a PDF with its folded text, finished tasks and images',async({page:p},info)=>{
   await p.evaluate(()=>{
-    const c=Object.assign(document.createElement('canvas'),{width:40,height:20})
-    c.getContext('2d').fillRect(0,0,40,20)
+    const c=Object.assign(document.createElement('canvas'),{width:2200,height:1100})
+    c.getContext('2d').fillRect(0,0,2200,1100)
     Store.setPref('hideDone','true')
     Store.setPref('theme','dark')
     Store.setDoc('planner','<h2 data-closed="1">Plan</h2><p>folded line</p><ul data-type="taskList"><li data-type="taskItem" data-checked="true"><p>finished</p></li></ul><figure source="'+c.toDataURL()+'" caption="Map"></figure><table><tbody><tr><td><p>cell</p></td></tr></tbody></table>'+'<p>filler</p>'.repeat(80)+'<p>The end</p>')
@@ -609,9 +616,10 @@ test('a page is exported as a PDF with its folded text, finished tasks and image
   await expect(p.locator('main')).toBeHidden()
   for (const text of ['folded line','finished','Map','cell','The end']) await expect(p.locator('.print').getByText(text,{exact:true})).toBeVisible()
   await expect(p.locator('.print>h1')).toHaveText('Notes')
-  expect(await p.locator('.print img').evaluate(n=>n.naturalWidth)).toBe(40)
+  expect(await p.locator('.print img').evaluate(n=>n.naturalWidth)).toBe(910)
   const pdf=await p.pdf({path:info.outputPath('page.pdf'),preferCSSPageSize:true})
   expect(pdf.toString('latin1').match(/\/Type\s*\/Page\b/g).length).toBeGreaterThan(1)
+  expect(pdf.toString('latin1')).toContain('/DCTDecode')
   await p.emulateMedia({media:'screen'})
   await p.evaluate(()=>dispatchEvent(new Event('afterprint')))
   await expect(p.locator('.print')).toHaveCount(0)

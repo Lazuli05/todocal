@@ -218,6 +218,9 @@ test.describe('tables on a phone',()=>{
     const frame=await width('.frame')
     await pull('.grip:not(.left)',90)
     expect(await width('.frame')).toBeGreaterThan(frame+60)
+    const x=()=>p.locator('.frame').evaluate(n=>n.getBoundingClientRect().x), was=await x()
+    await pull('.frame',60)
+    expect(Math.abs(await x()-was-60)).toBeLessThan(3)
   })
   test('the block menu shows part of the next row',async({page:p})=>{
     await p.keyboard.type('/')

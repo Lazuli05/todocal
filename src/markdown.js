@@ -81,7 +81,7 @@ export function toHtml(text) {
   let out='', i=0
   const take=test=>{ const start=i; while (i<lines.length&&test(lines[i])) i++; return lines.slice(start,i) }
   while (i<lines.length) {
-    const line=lines[i], fence=line.match(/^\s*(```+|~~~+)\s*([\w+#-]*)/), head=line.match(/^(#{1,6})\s+(.*?)(\s+#+)?$/), first=line.match(item), image=line.trim().match(/^!\[(.*?)\]\((fbimg:[\w-]+|data:image\/[^\s)]+)(?: "(\d+)% (\w+)")?\)$/)
+    const line=lines[i], fence=line.match(/^\s*(```+|~~~+)\s*([\w+#-]*)/), head=line.match(/^(#{1,6})\s+(.*?)(\s+#+)?$/), first=line.match(item), image=line.trim().match(/^!\[(.*?)\]\((fbimg:[\w-]+|data:image\/[^\s)]+)(?: "(\d+)% ([\w.]+)")?\)$/)
     if (!line.trim()) i++
     else if (fence) {
       i++

@@ -127,7 +127,7 @@ const expand=id=>{
 export function sidebar() {
   side.querySelector('[title=Settings]').classList.toggle('active',!!configuring)
   if (nav.querySelector('.rename')) return
-  const now=JSON.stringify([open,mobile.matches,pages.map(p=>[p.id,p.modes,Store.pageState(p.id)])])
+  const now=JSON.stringify([open,mobile.matches,pages.map(p=>[p.id,p.modes,Store.pageState(p.id),Store.isShared(p.id)])])
   if (now!==drawn) draw()
   drawn=now
   for (const p of pages) {
@@ -143,7 +143,7 @@ function draw() {
   for (const p of pages) {
     const row=el(nav,'div','sort')
     row.dataset.id=p.id
-    el(button(row,Store.isGuest(p.id)?Users:views[p.modes[0]].icon,'',()=>openPage(pages.find(o=>o.id===p.id)),'page'),'span')
+    el(button(row,Store.isShared(p.id)?Users:views[p.modes[0]].icon,'',()=>openPage(pages.find(o=>o.id===p.id)),'page'),'span')
     button(row,Ellipsis,'Page actions',()=>expand(p.id),'more').setAttribute('aria-expanded',open===p.id)
     if (open===p.id) actions(row,p)
   }

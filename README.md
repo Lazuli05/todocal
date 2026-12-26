@@ -24,7 +24,7 @@
 ## Highlights
 
 - **Pages made of views**: a page shows any of **Doc**, **Calendar**, **Whiteboard** and **Tracker**, up to three side by side under one header. `+` adds a view, views reorder by dragging and dividers drag or take arrow keys. Pages rename in place, reorder, duplicate, share, export to PDF or Markdown and delete with Undo. Narrow windows fold the sidebar first, then show fewer views. On a phone the page list slides in from the left and views sit in a dock.
-- **Doc**: rich text on TipTap with Markdown shortcuts, foldable headings, checklists, highlights, tables edited in place and resizable images with captions. Blocks drag by a handle in the margin, pasted Markdown is formatted and copying gives Markdown as plain text.
+- **Doc**: rich text on TipTap with Markdown shortcuts, foldable headings, checklists, highlights, tables edited in place and resizable images with captions. An image always has its row to itself and drags left or right along it. Blocks drag by a handle in the margin, pasted Markdown is formatted and copying gives Markdown as plain text.
 - **Dates anywhere**: `@fri` links a line to a day, `@!2027-01-01` counts down to one, `@@mon-fri` lists everything on those days and `<Page name>` links a page.
 - **Calendar**: one calendar shared by all pages, zooming between Detail, Week and Month. A day shows its own notes and every line linked to it from documents and boards. Tasks are checked off or dragged to another day right there, and overdue ones wait in one line above today.
 - **Whiteboard**: an endless canvas of text cards, images you crop and caption in place, and arrows that stick to items.

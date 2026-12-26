@@ -79,19 +79,54 @@ export const Picture=Node.create({
     img.draggable=false
     if (previews.has(node.attrs.source)) img.src=previews.get(node.attrs.source)
     else imageUrl(node.attrs.source).then(url=>{ if(url) img.src=url; img.alt='Image unavailable' })
-    function apply(n) {
-      dom.style.textAlign=n.attrs.align
-      frame.style.width=clamp(+n.attrs.size,8,100)+'%'
-      note.textContent=n.attrs.caption||''
+    function apply({attrs:{size,align,caption}}) {
+      const width=clamp(+size,8,100), at=parseFloat(align), free=at>=0, left=free?(100-width)*Math.min(at,100)/100+'%':''
+      dom.style.textAlign=free?'left':align
+      frame.style.width=width+'%'
+      frame.style.marginLeft=note.style.marginLeft=left
+      note.style.width=free?width+'%':''
+      note.style.textAlign=free?'center':''
+      note.textContent=caption||''
     }
+    const gone=()=>editor.isDestroyed||!dom.isConnected
+    const current=()=>editor.state.doc.nodeAt(getPos())
+    const save=attrs=>{ if (attrs&&!gone()) editor.chain().command(({tr})=>!!closeHistory(tr)).setNodeSelection(getPos()).updateAttributes('picture',attrs).run() }
+    const preview=attrs=>{ if (!gone()) apply({attrs:{...current().attrs,...attrs}}); return attrs }
     for (const side of [-1,1]) el(frame,'i',side<0?'grip left':'grip').onpointerdown=e=>{
-      const start=frame.offsetWidth, zoom=frame.getBoundingClientRect().width/start
-      let size
+      const {attrs}=current(), start=frame.offsetWidth, zoom=frame.getBoundingClientRect().width/start
+      const at=parseFloat(attrs.align), size=clamp(+attrs.size,8,100), left=(100-size)*at/100, room=side<0?left+size:100-left
+      let next
       drag(e,dx=>{
-        size=clamp((start+dx/zoom*side*(dom.style.textAlign==='center'?2:1))/dom.clientWidth*100,8,100)
-        frame.style.width=size+'%'
-      },()=>{ if (size&&!editor.isDestroyed) editor.chain().setNodeSelection(getPos()).updateAttributes('picture',{size}).run() })
+        const by=dx/zoom*side
+        if (at>=0) {
+          const wide=clamp((start+by)/dom.clientWidth*100,8,Math.max(8,room)), edge=side<0?room-wide:left
+          next=preview({size:wide,align:wide<100?String(clamp(+(edge/(100-wide)*100).toFixed(1),0,100)):attrs.align})
+        } else next=preview({size:clamp((start+by*(attrs.align==='center'?2:1))/dom.clientWidth*100,8,100)})
+      },()=>save(next))
     }
+    function slide(e) {
+      const a=frame.getBoundingClientRect(), row=dom.getBoundingClientRect(), room=row.width-a.width
+      let next
+      drag(e,(dx,dy)=>{
+        if (room<1||!next&&(Math.abs(dx)<4||Math.abs(dy)>Math.abs(dx))) return
+        const at=clamp((a.left-row.left+dx)/room*100,0,100), snap=[['left',0],['center',50],['right',100]].find(([,p])=>Math.abs(at-p)*room<800)
+        next=preview({align:snap?snap[0]:at.toFixed(1)})
+      },()=>save(next),frame)
+    }
+    let down, over
+    frame.addEventListener('pointerdown',e=>{
+      down=over=e
+      if (e.pointerType==='touch'&&e.isPrimary&&editor.isEditable&&dom.matches('.ProseMirror-selectednode')) slide(e)
+    })
+    frame.addEventListener('pointermove',e=>over=e)
+    dom.addEventListener('dragstart',e=>{
+      if (!down||down.pointerType==='touch'||!frame.contains(down.target)) return
+      const dx=Math.abs(over.clientX-down.clientX), dy=Math.abs(over.clientY-down.clientY)
+      if (dx<=dy) return
+      e.preventDefault()
+      e.stopPropagation()
+      slide(down)
+    })
     apply(node)
     return {dom,update(n){ if(n.type!==node.type||n.attrs.source!==node.attrs.source) return false; apply(n); return true },ignoreMutation:()=>true,stopEvent:e=>e.target.matches?.('.grip')}
   }

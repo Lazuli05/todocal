@@ -24,10 +24,9 @@ export function button(parent, sign, title, click, cls='') {
   b.onclick = click
   return b
 }
-export function drag(e, move, end=()=>{}) {
+export function drag(e, move, end=()=>{}, target=e.currentTarget) {
   e.preventDefault()
   e.stopPropagation()
-  const target = e.currentTarget
   target.setPointerCapture(e.pointerId)
   target.onpointermove = ev => move(ev.clientX-e.clientX,ev.clientY-e.clientY)
   target.onlostpointercapture = () => {
