@@ -215,9 +215,13 @@ Store.init().then(()=>{
   side.hidden=main.hidden=false
   render()
   const later=debounce(refresh,160)
+  let shown
   Store.onChange(ev=>{
     later()
+    const doc=page.id+Store.getDoc(page.id), same=doc===shown
+    shown=doc
     if (!ev.remote) return
+    if (same&&ev.type==='page'&&ev.id===page.id&&main.querySelector('.whiteboard')?.sync) return main.querySelector('.whiteboard').sync()
     if (ev.type==='overview') theme()
     if (ev.pagesChanged) load()
     if (ev.pagesChanged||ev.id===page.id||ev.type==='cal'&&document.querySelector('[id^="day-'+ev.id+'-"]')) render()

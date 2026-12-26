@@ -31,7 +31,7 @@
   - `@@today`, `@@mon-fri` — embed a live query showing all tasks and notes referencing that date or range across every page.
   - `<Page name>` — jump straight to another page with clickable internal links.
 - **Shared calendar views**: Zoom smoothly between **Detail**, **Week**, and **Month** views. Every date displays both its own notes and all linked lines pulled automatically from your documents.
-- **Infinite whiteboard**: Pan-and-zoom canvas (`Ctrl + scroll`, drag empty space) for visual planning with draggable rich-text cards, croppable captioned images, and directional arrows.
+- **Infinite whiteboard**: Pan-and-zoom canvas (scroll, one-finger drag, pinch, `Ctrl + scroll`, `Space` + drag) for visual planning with rich-text cards, images you paste, drop, crop and caption in place, and arrows that stick to items. `Shift + drag` selects several items, and every board action can be undone.
 - **Offline-first Firebase sync & customization**: Multi-tab Firestore local persistence, Google sign-in and passwordless email links, dark/light themes, custom accent color, adjustable UI scale (80–150%), and one-click JSON backup export (including images).
 
 <p align="center">
