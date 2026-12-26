@@ -14,6 +14,7 @@
   },
   "scripts": {
     "dev": "npm run build && node dev/server.js",
+    "shots": "node dev/shots.js",
     "build": "esbuild src/app.js --bundle --minify --legal-comments=external --outfile=public/js/app.js",
     "test": "npm run build && playwright test"
   }
