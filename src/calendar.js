@@ -202,13 +202,14 @@ export function calendar(body) {
     references(el(cell,'span','refs previewLines'),iso,iso)
     return cell
   }
-  function makeWeek(monday) {
+  function addWeek(monday,before) {
     const dates=[...Array(7).keys()].map(i=>addDays(monday,i)).filter(date=>!hide||!weekend(date))
     const box=el(null,'div','span'), nodes=dates.map(monthly?dayCell:dayRow)
     box.append(...nodes)
-    return {monday,nodes,box}
+    days[before?'prepend':'append'](box)
+    weeks[before?'unshift':'push']({monday,nodes,box})
+    if (!monthly) nodes.forEach(fillDay)
   }
-  const fillWeek=week=>{ if (!monthly) week.nodes.forEach(fillDay) }
   const pos=()=>horizontal?days.scrollLeft:days.scrollTop
   const setPos=v=>horizontal?days.scrollLeft=v:days.scrollTop=v
   const size=()=>horizontal?days.clientWidth:days.clientHeight
@@ -227,20 +228,8 @@ export function calendar(body) {
     fn()
     if (node?.isConnected) setPos(start(node)-offset)
   }
-  function addAfter(monday=addDays(weeks.at(-1).monday,7)) {
-    const week=makeWeek(monday)
-    days.append(week.box)
-    weeks.push(week)
-    fillWeek(week)
-  }
-  function addBefore() {
-    steady(()=>{
-      const week=makeWeek(addDays(weeks[0].monday,-7))
-      days.prepend(week.box)
-      weeks.unshift(week)
-      fillWeek(week)
-    })
-  }
+  const addAfter=()=>addWeek(addDays(weeks.at(-1).monday,7))
+  const addBefore=()=>steady(()=>addWeek(addDays(weeks[0].monday,-7),true))
   function drop({box}) {
     dispose(box)
     box.remove()
@@ -287,7 +276,7 @@ export function calendar(body) {
   }
   function rebuild(monday) {
     weeks.splice(0).forEach(drop)
-    addAfter(monday)
+    addWeek(monday)
   }
   function jump(date,smooth) {
     const monday=getWeekStart(date)

@@ -70,14 +70,9 @@ const Store = (() => {
 
   function explain(e, target) {
     const code = e?.code;
-    if (code === "invalid-argument") {
-      if (target.startsWith("cal:")) return "This month's calendar notes are too big to save (over 1 MB).";
-      return "This page is too big to save (over 1 MB). Split it up.";
-    }
+    if (code === "invalid-argument") return target.startsWith("cal:") ? "This month's calendar notes are too big to save (over 1 MB)." : "This page is too big to save (over 1 MB). Split it up.";
     if (code === "permission-denied" && target.includes("/")) return "This shared page is no longer available, so your last changes to it weren't saved.";
-    if (code === "permission-denied" || code === "unauthenticated") {
-      return "You're signed out, so changes aren't saving. Reload the page to sign in (unsaved edits stay in this tab until then).";
-    }
+    if (code === "permission-denied" || code === "unauthenticated") return "You're signed out, so changes aren't saving. Reload the page to sign in (unsaved edits stay in this tab until then).";
     if (code === "resource-exhausted") return "Today's free save limit is used up. Changes will save again tomorrow; keep this tab open.";
     return "Changes couldn't be saved (" + (code || "error") + "). Retrying on your next edit.";
   }
@@ -506,7 +501,7 @@ const Store = (() => {
     },
     async join() {
       const link = Local.get("join");
-      if (!link) return null;
+      if (!link) return;
       const [owner, page, token] = link.split("/");
       try {
         if (owner === fb.uid) {
@@ -521,13 +516,9 @@ const Store = (() => {
         const known = VIEWS.filter((m) => modes?.includes(m)).slice(0, 2);
         return { id, name: String(name || "Shared page").slice(0, 80), modes: known.length ? known : ["Doc"] };
       } catch (e) {
-        if (e?.code === "unavailable") {
-          toast("Couldn't open the shared page. Reload to try again.", true);
-          return null;
-        }
-        Local.set("join", "");
-        toast("That share link doesn't work. The page may have been deleted.", true);
-        return null;
+        const offline = e?.code === "unavailable";
+        if (!offline) Local.set("join", "");
+        toast(offline ? "Couldn't open the shared page. Reload to try again." : "That share link doesn't work. The page may have been deleted.", true);
       }
     },
     getPref: (name) => overview.prefs[name] ?? Local.get(name),
@@ -589,11 +580,7 @@ const imgUrls = new Map();
 
 function dataUrlToBlob(url) {
   const [head, body] = url.split(",");
-  const type = head.match(/data:([^;]+)/)?.[1] || "application/octet-stream";
-  const bin = atob(body);
-  const bytes = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-  return new Blob([bytes], { type });
+  return new Blob([Uint8Array.from(atob(body), (c) => c.charCodeAt(0))], { type: head.match(/data:([^;]+)/)?.[1] || "application/octet-stream" });
 }
 
 function blobToBase64(blob) {
@@ -605,6 +592,8 @@ function blobToBase64(blob) {
   });
 }
 
+const dataUrl = (d) => "data:" + d.type + ";base64," + d.data;
+
 async function readImageDoc(id) {
   const fb = Store.fb();
   const [image, owner = fb.uid] = id.split("_");
@@ -614,14 +603,11 @@ async function readImageDoc(id) {
 
 function imageUrl(src) {
   if (!src || typeof src !== "string") return Promise.resolve(null);
-  if (!src.startsWith(IMG_PREFIX)) {
-    return Promise.resolve(/^(blob:|data:image\/)/.test(src) ? src : null);
-  }
+  if (!src.startsWith(IMG_PREFIX)) return Promise.resolve(/^(blob:|data:image\/)/.test(src) ? src : null);
   const id = src.slice(IMG_PREFIX.length);
   if (!imgUrls.has(id)) {
-    imgUrls.set(id, readImageDoc(id).then((d) => (
-      d ? URL.createObjectURL(dataUrlToBlob("data:" + d.type + ";base64," + d.data)) : null
-    )).catch(() => { imgUrls.delete(id); return null; }));
+    imgUrls.set(id, readImageDoc(id).then((d) => (d ? URL.createObjectURL(dataUrlToBlob(dataUrl(d))) : null))
+      .catch(() => { imgUrls.delete(id); return null; }));
   }
   return imgUrls.get(id);
 }
@@ -629,7 +615,7 @@ function imageUrl(src) {
 async function imageDataUrl(src) {
   if (!src || !src.startsWith(IMG_PREFIX)) return src;
   const d = await readImageDoc(src.slice(IMG_PREFIX.length)).catch(() => null);
-  return d ? "data:" + d.type + ";base64," + d.data : src;
+  return d ? dataUrl(d) : src;
 }
 
 async function uploadImage(blob) {
@@ -738,16 +724,12 @@ async function sweepImages(orphans) {
   } catch {}
 }
 
-function settle() {
-  return Promise.race([Store.flushAll(), new Promise((r) => setTimeout(r, 3000))]);
-}
-
 async function signOutNow() {
   const fb = Store.fb(), leave = async () => {
     await fb?.api.signOut(fb.auth);
     location.reload();
   };
-  if (fb) await settle();
+  if (fb) await Promise.race([Store.flushAll(), new Promise((r) => setTimeout(r, 3000))]);
   if (Store.isIdle()) return leave();
   toast("Some changes aren't saved yet, so you're still signed in.", true, 0, "Sign out anyway", leave);
 }

@@ -1,4 +1,4 @@
-const name=ref=>'fb:'+ref.coll+':'+ref.id
+const name=ref=>ref.coll==='img'?ref.id:'fb:'+ref.coll+':'+ref.id
 const snapshot=(ref,raw=localStorage.getItem(name(ref)))=>({id:ref.id,metadata:{},exists:()=>raw!==null,data:()=>raw?JSON.parse(raw):undefined})
 const plain=o=>o&&typeof o==='object'&&!Array.isArray(o)
 function store(ref,v,opts) {
@@ -51,15 +51,12 @@ window.fbResolve({uid:'test',api:{
     }
     throw {code:'aborted'}
   },
-  deleteDoc:async(ref)=>localStorage.removeItem(ref.coll==='img'?ref.id:'fb:'+ref.coll+':'+ref.id),
+  deleteDoc:async ref=>localStorage.removeItem(name(ref)),
   increment:n=>n,
   writeBatch:()=>{const ops=[];return {
-    set:(ref,v)=>ops.push(()=>localStorage.setItem(ref.coll==='img'?ref.id:'fb:'+ref.coll+':'+ref.id,JSON.stringify(v))),
-    delete:(ref)=>ops.push(()=>localStorage.removeItem(ref.coll==='img'?ref.id:'fb:'+ref.coll+':'+ref.id)),
+    set:(ref,v)=>ops.push(()=>localStorage.setItem(name(ref),JSON.stringify(v))),
+    delete:(ref)=>ops.push(()=>localStorage.removeItem(name(ref))),
     commit:async()=>ops.forEach(f=>f())
   }},
-  getDoc:async(ref)=>{
-    const raw=localStorage.getItem(ref.coll==='img'?ref.id:'fb:'+ref.coll+':'+ref.id)
-    return {exists:()=>raw!==null,data:()=>raw?JSON.parse(raw):undefined}
-  }
+  getDoc:async ref=>snapshot(ref)
 }})

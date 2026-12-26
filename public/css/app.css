@@ -30,7 +30,7 @@ button,label,header,footer,.tools,.boardBar,.context,.week,.quick {display:flex;
 button {position:relative;justify-content:center;min-height:var(--control);padding:var(--s4) var(--s8);border:0;border-radius:var(--r6);background:none;color:var(--muted);font-size:var(--text);white-space:nowrap;cursor:pointer;transition:background var(--fast),color var(--fast),opacity var(--fast)}
 svg {width:var(--icon);height:var(--icon);flex:none}
 button:hover {background:var(--panel);color:var(--fg)}
-button.active,button.today,.chip {background:var(--soft);color:var(--ink)}
+button.active,button.today,.chip,#google-btn,.boardBar [aria-pressed=true],.grow:is(:hover,:active) {background:var(--soft);color:var(--ink)}
 button:disabled {opacity:.55;cursor:default}
 :is(button,input,select,summary,[role=separator]):focus-visible {outline:2px solid var(--ink)}
 :is(.toggles,.pick,.dock) [aria-pressed=true] {color:var(--fg)}
@@ -87,7 +87,7 @@ nav>div:is(:hover,:focus-within,.current) .more {opacity:1}
 .gone {display:flex;align-items:center;gap:var(--s8);padding:var(--s4) var(--s8) var(--s4) var(--s16);border-top:1px solid var(--line);font-size:var(--text)}
 .gone:empty {display:none}
 .gone>span {flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.gone button {color:var(--ink);font-weight:600}
+.gone button,#toast-btn {color:var(--ink);font-weight:600}
 footer {flex-direction:column;gap:var(--s4);padding:var(--s8);border-top:1px solid var(--line)}
 @media(min-width:761px) {
   .compact {width:calc(48*var(--u))}
@@ -180,7 +180,7 @@ dd {margin:0;color:var(--muted)}
 [data-hint]:before {content:attr(data-hint);float:left;height:0;color:var(--muted);pointer-events:none}
 .doc .move {position:absolute;padding:0;width:calc(14*var(--u));min-height:calc(24*var(--u));opacity:.7;cursor:grab;touch-action:none}
 .doc .move:not(.shown),.doc .dropLine:not(.shown) {display:none}
-.doc .move:active {cursor:grabbing}
+.doc .move:active,.layer .track:active {cursor:grabbing}
 .doc .dropLine {position:absolute;height:2px;margin-top:-1px;border-radius:2px;background:var(--ink);pointer-events:none}
 .ProseMirror :is(p,h1,h2,h3,h4,h5,h6,ul,ol,blockquote,pre) {margin:0}
 .ProseMirror :is(h1,h2,h3,h4,h5,h6) {position:relative;line-height:1.36;padding:.46em 0 .25em;letter-spacing:-.03em}
@@ -217,17 +217,15 @@ figure:not(:hover,.ProseMirror-selectednode) .grip {opacity:0;pointer-events:non
 .uploading {margin:var(--s12) 0;line-height:0;text-align:center;animation:uploading 1.1s infinite alternate ease-in-out}
 @keyframes uploading {from {opacity:.65} to {opacity:.35}}
 .grid {--bar:14px;position:relative;margin:.1rem 0 .3rem}
-.tableWrapper {position:relative;overflow:auto;padding:var(--bar) var(--bar) var(--bar) 0}
+.tableWrapper {position:relative;overflow:auto;padding:var(--bar) var(--bar) var(--bar) 0;mask:linear-gradient(to right,transparent,#000 var(--before),#000 calc(100% - var(--after)),transparent)}
 @property --before {syntax:'<length>';inherits:false;initial-value:0px}
 @property --after {syntax:'<length>';inherits:false;initial-value:0px}
 @keyframes edges {from {--after:24px} 10%,90% {--before:24px;--after:24px} to {--before:24px}}
-.tableWrapper {mask:linear-gradient(to right,transparent,#000 var(--before),#000 calc(100% - var(--after)),transparent)}
 [data-zoom=week] .entries {mask:linear-gradient(transparent,#000 var(--before),#000 calc(100% - var(--after)),transparent)}
 :root [data-zoom=week] .entries {animation:edges linear!important;animation-timeline:scroll(self)!important}
 .layer i {position:absolute;display:grid;place-items:center;min-height:0;padding:0;font:.8rem/1 var(--mono);color:var(--muted);opacity:0;pointer-events:none;touch-action:none;user-select:none;transition:opacity .12s,background .12s}
 :is(.grid:hover,.ProseMirror-focused .grid.on)>* i:not(.drop) {opacity:1;pointer-events:auto}
 .track {background:var(--line);border:solid var(--bg);border-width:2px 1px;border-radius:5px;cursor:grab}
-.track:active {cursor:grabbing}
 .track.col {top:0;left:var(--at);width:var(--size);height:var(--bar)}
 .track.row {left:calc(-1*var(--bar));top:calc(var(--bar) + var(--at));height:var(--size);width:var(--bar);border-width:1px 2px}
 @media (hover:hover) {.layer .track.row {pointer-events:auto}}
@@ -245,7 +243,6 @@ figure:not(:hover,.ProseMirror-selectednode) .grip {opacity:0;pointer-events:non
 .grow.col {left:calc(var(--w) + 2px);top:var(--bar);height:var(--h);width:calc(var(--bar) - 2px + var(--grow,0px))}
 .grow.row {left:0;top:calc(var(--bar) + var(--h) + 2px);width:min(var(--w),100%);height:calc(var(--bar) - 2px + var(--grow,0px));z-index:2}
 .track:is(:hover,:active) {background:var(--ink)}
-.grow:is(:hover,:active) {background:var(--soft);color:var(--ink)}
 @media (pointer:coarse) {
   .grid {--bar:22px}
   .edge.col {width:24px;left:calc(var(--at) - 12px);top:0;height:var(--bar)}
@@ -378,7 +375,6 @@ figcaption[contenteditable=plaintext-only] {box-shadow:0 0 0 2px var(--ink)}
 .box .ProseMirror li[data-checked]>div>p {padding:0}
 .box .ProseMirror li[data-checked]>label {height:calc(var(--leading)*1em);padding:0}
 .box .ProseMirror input[type=checkbox] {width:1em;height:1em}
-body:has(section:not([hidden])>.whiteboard) #toast {bottom:5rem}
 @media(pointer:coarse) {
   .handles .corner:before {inset:-30px -8px -8px -30px}
   .handles .end:before {inset:-20px}
@@ -388,13 +384,11 @@ body:has(section:not([hidden])>.whiteboard) #toast {bottom:5rem}
 }
 .signin-box {width:min(32rem,94vw);padding:var(--s24);line-height:1.55;display:grid;gap:var(--s12);text-align:center}
 .btn {border:1px solid var(--edge)}
-#google-btn {background:var(--soft);color:var(--ink)}
 #loading,#signin {position:fixed;inset:0;display:grid;place-items:center;z-index:9;background:var(--bg)}
 .signin-title {font:600 1.55rem var(--mono);margin:var(--s8)}
 .signin-or,#signin-label {display:block;color:var(--muted)}
 #toast {position:fixed;bottom:var(--s16);left:50%;transform:translateX(-50%);z-index:40;padding:var(--s4) var(--s4) var(--s4) var(--s16);display:flex;align-items:center;gap:var(--s8);max-width:94vw;overflow-wrap:anywhere;animation:rise var(--slow)}
-#toast-btn {color:var(--ink);font-weight:600}
-:root:has(.quick) #toast {bottom:5rem}
+:root:has(.quick) #toast,body:has(section:not([hidden])>.whiteboard) #toast {bottom:5rem}
 main>#toast.error {position:static;transform:none;max-width:none;justify-content:space-between;border-width:0 0 1px;border-radius:0;box-shadow:none;animation-name:appear}
 .dock {display:none}
 @media(max-width:760px) {
@@ -418,8 +412,7 @@ main>#toast.error {position:static;transform:none;max-width:none;justify-content
   aside header button:not(#sync),.task,.toggles:not(.fresh) span,kbd {display:none}
   .title:not(.back) svg {display:block}
   header .title {max-width:100%;flex:1;justify-content:flex-start;gap:12px;font-size:1.12rem}
-  main>header {padding:2px 4px;align-items:center;gap:0}
-  main>header {flex-wrap:wrap}
+  main>header {flex-wrap:wrap;padding:2px 4px;align-items:center;gap:0}
   main>header .toggles:not(.fresh),.fresh [title='Add a view'] {display:none}
   .fresh {order:1;flex:1 0 100%;overflow-x:auto;scrollbar-width:none}
   .fresh button {flex:none;touch-action:pan-x}
@@ -519,7 +512,6 @@ main>#toast.error {position:static;transform:none;max-width:none;justify-content
 .ghost {position:fixed!important;z-index:20;margin:0;pointer-events:none;box-shadow:var(--shadow);cursor:grabbing}
 .ghost.sort {justify-content:start;overflow:hidden;border-radius:var(--r6);background:var(--panel);outline:1px solid var(--ink)}
 .lifted {opacity:.35}
-.boardBar [aria-pressed=true] {background:var(--soft);color:var(--ink)}
 .tracker {flex:1;min-height:0;overflow:auto;padding:0 var(--s16) var(--s32)}
 .tracker>input {max-width:18rem;border-color:transparent;background:none}
 .tracker>input:hover {background:var(--panel)}

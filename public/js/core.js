@@ -56,40 +56,22 @@ function toast(msg, isError, ms = 6000, label, act) {
   return next;
 }
 
-function escapeHtml(s) {
-  return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-}
-
-function textToHtml(text) {
-  if (!text) return "";
-  return text.split("\n")
-    .map((line) => "<div>" + (line ? escapeHtml(line) : "<br>") + "</div>")
-    .join("");
-}
+const escapeHtml = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+const textToHtml = (text) => (text ? text.split("\n").map((line) => "<div>" + (escapeHtml(line) || "<br>") + "</div>").join("") : "");
 
 const DOW_SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const MONTH_SHORT = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const relative = new Intl.RelativeTimeFormat("en", { numeric: "auto" });
 
-function keyFor(date) {
-  const y = date.getFullYear();
-  const m = String(date.getMonth() + 1).padStart(2, "0");
-  const d = String(date.getDate()).padStart(2, "0");
-  return `${y}-${m}-${d}`;
-}
+const keyFor = (date) => [date.getFullYear(), date.getMonth() + 1, date.getDate()].map((n) => String(n).padStart(2, "0")).join("-");
+const isDay = (k) => /^\d{4}-\d\d-\d\d$/.test(k) && keyFor(parseKey(k)) === k;
+const today = () => new Date(new Date().setHours(0, 0, 0, 0));
+const daysBetween = (a, b) => Math.round((b - a) / 86400000);
+const relDay = (k) => relative.format(daysBetween(today(), parseKey(k)), "day");
 
 function parseKey(k) {
   const [y, m, d] = k.split("-").map(Number);
   return new Date(y, m - 1, d);
-}
-
-function isDay(k) {
-  return /^\d{4}-\d\d-\d\d$/.test(k) && keyFor(parseKey(k)) === k;
-}
-
-function today() {
-  const d = new Date();
-  d.setHours(0, 0, 0, 0);
-  return d;
 }
 
 function addDays(date, n) {
@@ -103,31 +85,13 @@ function getWeekStart(date) {
   return addDays(date, -((date.getDay() - first + 7) % 7));
 }
 
-function daysBetween(a, b) {
-  return Math.round((b - a) / 86400000);
-}
-
 function fmtDay(k) {
-  const d = parseKey(k);
-  return DOW_SHORT[d.getDay()] + " " + MONTH_SHORT[d.getMonth()] + " " + d.getDate() +
-    (d.getFullYear() !== new Date().getFullYear() ? " " + d.getFullYear() : "");
+  const d = parseKey(k), year = d.getFullYear();
+  return DOW_SHORT[d.getDay()] + " " + MONTH_SHORT[d.getMonth()] + " " + d.getDate() + (year !== today().getFullYear() ? " " + year : "");
 }
 
-function relDay(k) {
-  const n = daysBetween(today(), parseKey(k));
-  if (n === 0) return "today";
-  if (n === 1) return "tomorrow";
-  if (n === -1) return "yesterday";
-  return n > 0 ? "in " + n + " days" : -n + " days ago";
-}
-
-function uid() {
-  return Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-}
-
-function clamp(v, lo, hi) {
-  return Math.max(lo, Math.min(hi, v));
-}
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
 function debounce(fn, ms) {
   let t;
