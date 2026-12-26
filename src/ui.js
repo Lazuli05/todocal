@@ -1,4 +1,4 @@
-import { createElement } from 'lucide'
+import { createElement, Trash2 } from 'lucide'
 
 export const $ = s => document.querySelector(s)
 export function el(parent, tag, cls='', text='') {
@@ -12,11 +12,6 @@ export function template(html) {
   const t=el(null,'template')
   t.innerHTML=html
   return t
-}
-export function title(node,name) {
-  if (node.textContent===name) return
-  const word=name.search(/ .{0,11}$/), cut=name.length<19?name.length:word<0?name.length-9:word
-  node.replaceChildren(el(null,'i','',name.slice(0,cut)),el(null,'i','',name.slice(cut)))
 }
 export const icon=i=>createElement(i,{width:16,height:16,'stroke-width':1.7})
 export function button(parent, sign, title, click, cls='') {
@@ -40,17 +35,15 @@ export function drag(e, move, end=()=>{}) {
     end()
   }
 }
-export function flip(root,change,from) {
-  const nodes=()=>[...root.querySelectorAll('[data-id]:not(.details)')]
+function flip(root,change,from) {
+  const nodes=()=>[...root.querySelectorAll('[data-id]')]
   const before={...Object.fromEntries(nodes().map(n=>[n.dataset.id,n.getBoundingClientRect()])),...from}
   nodes().forEach(n=>n.flip?.cancel())
   change()
   if (document.documentElement.matches('.still')) return
   for (const n of nodes()) {
-    const a=before[n.dataset.id], b=n.getBoundingClientRect(), up=n.parentElement.closest('[data-id]')?.shift||[0,0]
-    n.shift=a&&b.width?[a.left-b.left,a.top-b.top]:up
-    const [x,y]=n.shift.map((v,i)=>v-up[i])
-    if (x||y) n.flip=n.animate([{transform:'translate('+x+'px,'+y+'px)'},{transform:'none'}],{duration:200,easing:'cubic-bezier(.2,.7,.3,1)'})
+    const a=before[n.dataset.id], b=n.getBoundingClientRect()
+    if (a&&b.width&&(a.left!==b.left||a.top!==b.top)) n.flip=n.animate([{transform:'translate('+(a.left-b.left)+'px,'+(a.top-b.top)+'px)'},{transform:'none'}],{duration:200,easing:'cubic-bezier(.2,.7,.3,1)'})
   }
 }
 export let lifted
@@ -87,83 +80,95 @@ export function hold(e,wait,begin,finish) {
   for (const type of ['contextmenu','selectstart']) listen(type,ev=>{ if (touch||on) ev.preventDefault() })
   return at
 }
-export function lift(e,handle,root,item,zone,axis) {
-  if (e.button||!e.isPrimary||lifted||e.target.closest('input,.editor,.rename,.rowActions')) return
-  const {id}=handle.closest('[data-id]').dataset, at=hold(e,260,start,end)
-  const find=()=>root()?.querySelector(item+'[data-id="'+id+'"]')
-  let ghost, box, own, over, place
-  function start() {
-    if (!handle.isConnected) return at.end()
-    box=handle.getBoundingClientRect()
-    own=find().getBoundingClientRect()
-    ghost=handle.cloneNode(true)
-    ghost.classList.add('ghost')
-    Object.assign(ghost.style,{left:box.left+'px',top:box.top+'px',width:box.width+'px',height:box.height+'px'})
-    ;(root().closest('aside')||document.body).append(ghost)
-    step()
-  }
-  function step() {
-    if (!ghost) return
-    const node=find(), body=root()
-    if (!node) return at.end()
-    node.classList.add('lifted')
-    body.classList.add('dragging')
-    const r=body.getBoundingClientRect(), edge=Math.min(56,r.height/5)
-    if (axis==='x') Object.assign(at,{x:clamp(at.x,r.left+1,r.right-1),y:e.clientY})
-    if (axis==='y') Object.assign(at,{x:e.clientX,y:clamp(at.y,r.top+1,r.bottom-1)})
-    const {x,y}=at
-    ghost.style.transform='translate('+(x-e.clientX)+'px,'+(y-e.clientY)+'px) scale(1.02)'
-    body.scrollTop+=Math.round((Math.min(0,y-r.top-edge)+Math.max(0,y-r.bottom+edge))/4)
-    const under=document.elementFromPoint(x,y), hit=body.contains(under)?under:null, target=hit?.closest(item), area=zone?hit?.closest(zone):hit&&body
-    if (area&&area!==place) over=null
-    if (area) place=area
-    const list=area?.querySelector(':scope>.cards')||area
-    if (!hit&&place) {
-      place=over=null
-      return body.draw(),requestAnimationFrame(step)
-    }
-    if (area?.matches('details')) area.open=true
-    if (target&&target!==node&&target.flip?.playState!=='running') {
-      const t=target.getBoundingClientRect()
-      const after=axis==='x'||t.width<list.clientWidth*.7?x>t.left+t.width/2:y>t.top+t.height/2
-      const next=after?target.nextElementSibling:target
-      over=target.dataset.id
-      if (next!==node&&(node.parentNode!==list||next!==node.nextElementSibling)) flip(body,()=>list.insertBefore(node,next))
-    } else if (!target&&area&&!area.contains(node)) flip(body,()=>list.append(node))
-    body.hover?.(node,over)
-    requestAnimationFrame(step)
-  }
-  function end(done) {
-    if (done) step()
-    if (!ghost) return
-    const {left,top}=ghost.getBoundingClientRect(), body=root(), node=find()
-    ghost.remove()
-    ghost=null
-    body?.classList.remove('dragging')
-    const from={[id]:{left:left+own.left-box.left,top:top+own.top-box.top}}
-    if (done&&node&&place) body.drop(node,from,over,Math.hypot(at.x-e.clientX,at.y-e.clientY)>9)
-    else body?.draw(from)
-  }
-}
-export function sortable(list,axis,done,hold=()=>{}) {
+export function sortable(list,axis,done,tapped=()=>{}) {
   const nodes=()=>[...list.querySelectorAll('.sort')]
   let order
   list.addEventListener('pointerdown',e=>{
     const item=e.target.closest('.sort')
-    if (!item||lifted) return
+    if (!item||e.button||!e.isPrimary||lifted||e.target.closest('input,.rename,.rowActions,.cell')) return
     order=nodes().map(n=>n.dataset.id||=n.title)
-    lift(e,item,()=>list,'.sort',null,axis)
+    const {id}=item.dataset, at=hold(e,260,start,end), find=()=>nodes().find(n=>n.dataset.id===id)
+    let ghost, box
+    function start() {
+      if (!item.isConnected) return at.end()
+      box=item.getBoundingClientRect()
+      ghost=item.cloneNode(true)
+      ghost.classList.add('ghost')
+      Object.assign(ghost.style,{left:box.left+'px',top:box.top+'px',width:box.width+'px',height:box.height+'px'})
+      ;(list.closest('aside')||document.body).append(ghost)
+      step()
+    }
+    function step() {
+      if (!ghost) return
+      const node=find()
+      if (!node) return at.end()
+      node.classList.add('lifted')
+      list.classList.add('dragging')
+      const r=list.getBoundingClientRect(), edge=Math.min(56,r.height/5)
+      Object.assign(at,axis==='x'?{x:clamp(at.x,r.left+1,r.right-1),y:e.clientY}:{x:e.clientX,y:clamp(at.y,r.top+1,r.bottom-1)})
+      const {x,y}=at, target=document.elementFromPoint(x,y)?.closest('.sort')
+      ghost.style.transform='translate('+(x-e.clientX)+'px,'+(y-e.clientY)+'px) scale(1.02)'
+      list.scrollTop+=Math.round((Math.min(0,y-r.top-edge)+Math.max(0,y-r.bottom+edge))/4)
+      if (list.contains(target)&&target!==node&&target.flip?.playState!=='running') {
+        const t=target.getBoundingClientRect(), next=(axis==='x'?x>t.left+t.width/2:y>t.top+t.height/2)?target.nextElementSibling:target
+        if (next!==node&&next!==node.nextElementSibling) flip(list,()=>list.insertBefore(node,next))
+      }
+      requestAnimationFrame(step)
+    }
+    function end(dropped) {
+      if (dropped) step()
+      if (!ghost) return
+      const {left,top}=ghost.getBoundingClientRect(), node=find()
+      ghost.remove()
+      ghost=null
+      list.classList.remove('dragging')
+      node?.classList.remove('lifted')
+      flip(list,()=>{
+        const was=order.indexOf(id), to=nodes().indexOf(node)
+        if (!dropped||!node) nodes()[0]?.before(...nodes().sort((a,b)=>order.indexOf(a.dataset.id)-order.indexOf(b.dataset.id)))
+        else if (to!==was) done(was,to)
+        else if (Math.hypot(at.x-e.clientX,at.y-e.clientY)<=9) tapped(node)
+      },{[id]:{left,top}})
+    }
   })
-  list.draw=from=>flip(list,()=>{
-    const now=nodes().sort((a,b)=>order.indexOf(a.dataset.id)-order.indexOf(b.dataset.id))
-    now.forEach(n=>n.classList.remove('lifted'))
-    nodes()[0]?.before(...now)
-  },from)
-  list.drop=(node,from,over,moved)=>{
-    const was=order.indexOf(node.dataset.id), to=nodes().indexOf(node)
-    node.classList.remove('lifted')
-    flip(list,()=>to!==was?done(was,to):moved||hold(node),from)
+}
+export function rename(node,value,save,remove,done=()=>{}) {
+  const form=el(null,'span','rename'), input=field(form,'text',value,v=>v.trim()&&save(v.trim()),'Name')
+  const finish=key=>{
+    if (!node.hidden) return
+    node.hidden=false
+    form.remove()
+    if (key) node.focus({preventScroll:true})
+    done(key)
   }
+  Object.assign(input,{maxLength:200,enterKeyHint:'done'})
+  form.onmousedown=e=>{ if (e.target!==input) e.preventDefault() }
+  input.onkeydown=e=>{
+    e.stopPropagation()
+    if (e.key!=='Escape'&&(e.key!=='Enter'||e.isComposing)) return
+    e.preventDefault()
+    if (e.key==='Escape') save(value)
+    finish(e.key)
+  }
+  form.addEventListener('focusout',e=>{ if (document.hasFocus()&&!form.contains(e.relatedTarget)) finish() })
+  if (remove) button(form,Trash2,'Delete',()=>{ finish(); remove() },'danger')
+  node.hidden=true
+  node.after(form)
+  input.focus({preventScroll:true})
+  input.select()
+  return form
+}
+export const palette={Blue:'#639afb',Green:'#3fae8a',Yellow:'#d6a13a',Red:'#e0705c',Purple:'#b07be0',Pink:'#d879c9',Teal:'#3bb0c9',Grey:'#8a94a6'}
+export function swatches(parent,now,pick,colors={'No color':'',...palette}) {
+  const set=el(parent,'span','colors')
+  set.mark=now=>{ for (const b of set.children) b.setAttribute('aria-pressed',b.value===(now||'')) }
+  for (const [name,color] of Object.entries(colors)) {
+    const b=button(set,'',name,()=>{ pick(color||undefined); set.mark(color) },'swatch')
+    b.value=color
+    b.style.color=color||'transparent'
+  }
+  set.mark(now)
+  return set
 }
 export function toolbox(cls,label) {
   const bar=el(null,'div',cls)

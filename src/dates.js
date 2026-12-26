@@ -135,18 +135,11 @@ function scan(k,raw,p,mode,date) {
       const n=tasks.indexOf(block.closest?.('li'))
       for (const chip of chips) chip.remove()
       const text=block.textContent.trim()
-      if (text) rows.push({k,p:p?.id,mode,date,id:it?.id,card:it?.title,dates,marks,text,plain:key,nth,n,checked:n>=0&&tasks[n].dataset.checked==='true',done:!!it?.done||isDone(block)})
+      if (text) rows.push({k,p:p?.id,mode,date,id:it?.id,dates,marks,text,plain:key,nth,n,checked:n>=0&&tasks[n].dataset.checked==='true',done:isDone(block)})
     }
   }
   if (!mode||mode==='Doc') read(raw)
-  else for (const it of json(raw,[])) {
-    if (it.type==='text') read(it.html??textToHtml(it.text),it)
-    if (it.type!=='card') continue
-    read(it.html||'',it)
-    const at=rows.length
-    read(escapeHtml(it.title).replace(/@!?(\d{4}-\d\d-\d\d)(?!\d)/g,'<span data-date="$1"></span>'),it)
-    for (const row of rows.slice(at)) Object.assign(row,{marks:[],card:null})
-  }
+  else for (const it of json(raw,[])) if (it.type==='text') read(it.html??textToHtml(it.text),it)
   cache.set(k,{raw,rows})
   return rows
 }
@@ -156,10 +149,8 @@ function index() {
   names=current
   for (const p of pages) {
     out.push(...scan('doc:'+p.id,Store.getDoc(p.id),p,'Doc'))
-    for (const mode of ['Whiteboard','Projects']) {
-      const own=Store.getItems(p.id,mode)
-      if (own.length) out.push(...scan(mode+':'+p.id,JSON.stringify(own),p,mode))
-    }
+    const own=Store.getItems(p.id)
+    if (own.length) out.push(...scan('Whiteboard:'+p.id,JSON.stringify(own),p,'Whiteboard'))
   }
   for (const iso of Store.dayKeys()) out.push(...scan('cal:'+iso,Store.getDay(iso),null,null,iso))
   return out
@@ -184,7 +175,7 @@ function patch(ed,root,quiet) {
 export function receive(ed,html) {
   patch(ed,template(legacy(html)).content,true)
 }
-const editor=l=>l.date||l.p===page.id?$(l.date?'[id="day-'+l.date+'"] .editor':l.mode==='Doc'?'.doc[data-key="'+l.p+'"] .editor':l.mode==='Projects'?'.projects [data-id="'+l.id+'"] .editor':'[id="box-'+l.id+'"] .editor')?.editor:null
+const editor=l=>l.date||l.p===page.id?$(l.date?'[id="day-'+l.date+'"] .editor':l.mode==='Doc'?'.doc[data-key="'+l.p+'"] .editor':'[id="box-'+l.id+'"] .editor')?.editor:null
 function source(l) {
   const it=l.id&&Store.getItems(l.p,l.mode).find(i=>i.id===l.id)
   return template(legacy(editor(l)?.getHTML()??(l.date?Store.getDay(l.date):l.id?it?.html??textToHtml(it?.text):Store.getDoc(l.p))))
@@ -196,10 +187,8 @@ export function rewrite(l,fn) {
   else if (l.date) Store.setDay(l.date,t.innerHTML)
   else if (!l.id) Store.setDoc(l.p,t.innerHTML)
   else {
-    const change={html:t.innerHTML,...l.mode==='Projects'&&{worked:keyFor(today())}}
-    Store.setItems(l.p,Store.getItems(l.p,l.mode).map(i=>i.id===l.id?{...i,...change}:i),l.mode)
-    const view=$('.'+l.mode.toLowerCase())
-    ;(view?.sync||view?.draw)?.()
+    Store.setItems(l.p,Store.getItems(l.p).map(i=>i.id===l.id?{...i,html:t.innerHTML}:i))
+    $('.whiteboard')?.sync()
   }
   refresh()
 }
@@ -268,11 +257,9 @@ export function reveal({p,mode,id,date,text,plain:key,nth=0}) {
   document.querySelectorAll('.shown[data-checked]').forEach(n=>n.classList.remove('shown'))
   if (date) openDate(date)
   else openPage(pages.find(o=>o.id===p?.id),mode)
-  const find=()=>date?$('[id="day-'+date+'"]'):id?$(mode==='Projects'?'.projects .details[data-id="'+id+'"]':mode==='Tracker'?'.habit[data-id="'+id+'"]>.name':'[id="box-'+id+'"]'):$('section[data-mode="'+mode+'"]')
+  const find=()=>date?$('[id="day-'+date+'"]'):id?$(mode==='Tracker'?'.habit[data-id="'+id+'"]':'[id="box-'+id+'"]'):$('section[data-mode="'+mode+'"]')
   find()?.reveal?.()
-  if (mode==='Projects'&&!find()) $('.projects .card[data-id="'+id+'"]')?.click()
-  const root=find(), shelf=root?.closest('details')
-  if (shelf) shelf.open=true
+  const root=find()
   const seek=()=>{
     const all=[...root?.querySelectorAll(prose+',figcaption,button,span')||[]].filter(n=>!n.closest('.refs')&&(key?plain(n)===key:n.textContent.trim()===text)&&!n.parentNode.closest(prose))
     return all[nth]||all[0]
@@ -301,7 +288,7 @@ function paint(root,now,draw) {
   if (at>=0) stops()[at]?.focus({preventScroll:true})
 }
 function entry(root,l,day,prefix='') {
-  const p=pages.find(p=>p.id===l.p), from=l.date?fmtDay(l.date):l.card||p?.name||''
+  const p=pages.find(p=>p.id===l.p), from=l.date?fmtDay(l.date):p?.name||''
   const li=el(root,'li',l.done?'done':'')
   Object.assign(li,{line:l,day})
   if (l.n>=0) {

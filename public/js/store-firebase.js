@@ -2,7 +2,7 @@
 
 const LEGACY_COLLS = ["kv2", "kv"];
 const BASE_VIEWS = ["Doc", "Calendar", "Whiteboard"];
-const VIEWS = [...BASE_VIEWS, "Tracker", "Projects"];
+const VIEWS = [...BASE_VIEWS, "Tracker"];
 
 const joinLink = new URLSearchParams(location.search).get("share");
 if (joinLink) {
@@ -477,8 +477,10 @@ const Store = (() => {
     synced: () => live.size === 3,
     merge,
     getPages() {
-      const held = (id) => VIEWS.slice(3).filter((v) => Store.getItems(id, v).length);
-      return overview.pages.map(({ views, modes = ["Doc"], ...p }) => ({ ...p, modes: [...(views || [...modes, ...held(p.id)])] }));
+      return overview.pages.map(({ views, modes = ["Doc"], ...p }) => {
+        const known = (views || [...modes, Store.getItems(p.id, "Tracker").length && "Tracker"]).filter((v) => VIEWS.includes(v));
+        return { ...p, modes: known.length ? known : ["Doc"] };
+      });
     },
     lost: () => [...pagesMap].filter(([id, p]) => !isGuest(id) && (p.doc || p.board.length) && !overview.pages.some((o) => o.id === id)).map(([id]) => id),
     seedPages(pages) { overview.pages = pages.map(cleanPageMeta); },

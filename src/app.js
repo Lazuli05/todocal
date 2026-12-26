@@ -1,10 +1,9 @@
-import { PanelLeft, Menu, ArrowLeft, Settings, Plus, Check, SquareCheckBig, FileText, CalendarDays, PanelsTopLeft, CalendarCheck2, Layers, Maximize2, Minimize2 } from 'lucide'
-import { $, el, icon, button, drag, sortable, json, lifted, title as show, mobile } from './ui'
+import { PanelLeft, Menu, ArrowLeft, Settings, Plus, Check, SquareCheckBig, FileText, CalendarDays, PanelsTopLeft, CalendarCheck2, Maximize2, Minimize2 } from 'lucide'
+import { $, el, icon, button, drag, sortable, json, lifted, mobile } from './ui'
 import { edit, toolbar, dispose, sync } from './editor'
 import { board } from './board'
 import { calendar, quickTask } from './calendar'
 import { tracker } from './tracker'
-import { projects } from './projects'
 import { refresh, receive } from './dates'
 import { theme, pref, settings } from './settings'
 import { sidebar, rename, removal, search, unique, full } from './sidebar'
@@ -18,8 +17,7 @@ export const views = {
   }},
   Calendar:{icon:CalendarDays,shared:true,mount:body=>calendar(body)},
   Whiteboard:{icon:PanelsTopLeft,mount:(body,tools)=>board(body,tools,page.id)},
-  Tracker:{icon:CalendarCheck2,mount:(body,tools)=>tracker(body,tools,page.id)},
-  Projects:{icon:Layers,mount:(body,tools)=>projects(body,tools,page.id)}
+  Tracker:{icon:CalendarCheck2,mount:(body,tools)=>tracker(body,tools,page.id)}
 }
 const main=$('main'), side=$('aside'), status=$('#sync')
 const head=el(main,'header'), panes=el(main,'div','panes'), dock=el(document.body,'div','dock')
@@ -49,13 +47,13 @@ const collapse=()=>{
 }
 export const arrange=p=>[...p.modes,...Object.keys(views).filter(m=>!p.modes.includes(m))]
 function load() {
-  const last=Local.get('active'), start=pref('start')
+  const last=Local.get('active')
   pages = Store.getPages().map(p=>({...p}))
   if (!pages.length) {
     pages = [{id:'planner',name:'Notes',modes:['Doc','Calendar']},{id:'vision-default',name:'Vision Board',modes:['Whiteboard']}]
     Store.seedPages(pages)
   }
-  page = pages.find(p=>p.id===page?.id) || !page&&pages.find(p=>p.id===start) || pages.find(p=>p.id===last) || pages[0]
+  page = pages.find(p=>p.id===page?.id) || pages.find(p=>p.id===last) || pages[0]
   order=arrange(page)
 }
 export function openPage(p,mode) {
@@ -100,7 +98,7 @@ function pick(m) {
   arrive()
 }
 export function heading() {
-  show(name,configuring?'Settings':page.name)
+  name.textContent=configuring?'Settings':page.name
   document.title=name.textContent+' · Todocal'
   title.title=title.ariaLabel=configuring?'Back to '+page.name:(mobile.matches?'Pages: ':'Rename page: ')+page.name
   title.classList.toggle('back',!!configuring)
@@ -345,9 +343,8 @@ Store.init().then(()=>{
     if (!ev.pagesChanged) return
     const shape=()=>JSON.stringify([page.id,page.modes,page.split,page.split2]), was=page.id, before=shape()
     load()
-    if (configuring) panes.firstChild.sync()
-    else if (page.id!==was) return render()
-    else if (shape()!==before) return arrive()
+    if (!configuring&&page.id!==was) return render()
+    if (!configuring&&shape()!==before) return arrive()
     heading()
     sidebar()
   })
@@ -357,7 +354,7 @@ Store.init().then(()=>{
     Local.set('doomed',JSON.stringify(json(Local.get('doomed'),[]).filter(id=>!gone.includes(id))))
     const back=Store.lost().filter(id=>lost.includes(id)&&(!gone.includes(id)||Store.deletePage(id))).slice(0,200-pages.length)
     if (!back.length) return
-    for (const id of back) pages.push({id,name:unique('Recovered page'),modes:filled(id)})
+    for (const id of back) pages.push({id,name:unique('Recovered page'),modes:filled(id).length?filled(id):['Doc']})
     save()
     sidebar()
     toast('Put back '+(back.length>1?back.length+' pages that were':'a page that was')+' missing from your list')
@@ -374,9 +371,11 @@ Store.init().then(()=>{
     openPage(item)
   })
   addEventListener('pagehide',()=>{ document.activeElement?.blur(); removal(); Store.flushAll() })
+  let day=keyFor(today())
   setInterval(()=>{
     refresh()
     const now=keyFor(today())
+    if (day!==(day=now)) $('.tracker')?.sync()
     for (const n of document.querySelectorAll('article,.day')) n.classList.toggle('now',(n.dataset.iso||n.id.slice(4))===now)
   },60000)
 })

@@ -1,6 +1,5 @@
 import { Plus, Search, Users, Ellipsis, Pencil, Link, CopyPlus, Trash2, CalendarDays, Download, Printer, Undo2 } from 'lucide'
-import { $, el, template, button, field, sortable, download, title, mobile } from './ui'
-import { rename as retitle } from './list'
+import { $, el, template, button, field, sortable, download, mobile, rename as retitle } from './ui'
 import { views, pages, page, configuring, save, compact, openPage, toggle, arrange, filled, write, heading } from './app'
 import { markdown } from './editor'
 import { print } from './print'
@@ -135,7 +134,7 @@ export function sidebar() {
     const row=nav.querySelector('[data-id="'+p.id+'"]'), link=row.querySelector('.page')
     row.classList.toggle('current',p.id===page.id&&!configuring)
     link.title=link.ariaLabel=p.name
-    title(link.lastChild,p.name)
+    link.lastChild.textContent=p.name
   }
 }
 function draw() {
@@ -181,7 +180,7 @@ query.onfocus=()=>{
   for (const p of pages) {
     read(Store.getDoc(p.id),{p,mode:'Doc'})
     for (const mode in views) for (const item of mode==='Doc'?[]:Store.getItems(p.id,mode)) {
-      for (const k of ['html','text','caption','title','name','notes']) {
+      for (const k of ['html','text','caption','name']) {
         if (typeof item[k]==='string'&&!(k==='text'&&item.html!=null)) read(k==='html'?item[k]:textToHtml(item[k]),{p,mode,id:item.id})
       }
     }

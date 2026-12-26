@@ -5,7 +5,7 @@
 <h1 align="center">Todocal</h1>
 
 <p align="center">
-  <b>A personal workspace for notes, tasks, calendar, whiteboards, habits and projects, synced in real time.</b><br>
+  <b>A personal workspace for notes, tasks, calendar, whiteboards and habits, synced in real time.</b><br>
   JavaScript &amp; TipTap · Firebase Auth &amp; Firestore · Offline-first · Bundled with esbuild.
 </p>
 
@@ -23,13 +23,12 @@
 
 ## Highlights
 
-- **Pages made of views**: a page shows any of **Doc**, **Calendar**, **Whiteboard**, **Tracker** and **Projects**, up to three side by side under one header. `+` adds a view, views reorder by dragging and dividers drag or take arrow keys. Pages rename in place, reorder, duplicate, share, export to PDF or Markdown and delete with Undo. Narrow windows fold the sidebar first, then show fewer views. On a phone the page list slides in from the left and views sit in a dock.
+- **Pages made of views**: a page shows any of **Doc**, **Calendar**, **Whiteboard** and **Tracker**, up to three side by side under one header. `+` adds a view, views reorder by dragging and dividers drag or take arrow keys. Pages rename in place, reorder, duplicate, share, export to PDF or Markdown and delete with Undo. Narrow windows fold the sidebar first, then show fewer views. On a phone the page list slides in from the left and views sit in a dock.
 - **Doc**: rich text on TipTap with Markdown shortcuts, foldable headings, checklists, highlights, tables edited in place and resizable images with captions. Blocks drag by a handle in the margin, pasted Markdown is formatted and copying gives Markdown as plain text.
 - **Dates anywhere**: `@fri` links a line to a day, `@!2027-01-01` counts down to one, `@@mon-fri` lists everything on those days and `<Page name>` links a page.
-- **Calendar**: one calendar shared by all pages, zooming between Detail, Week and Month. A day shows its own notes and every line linked to it from documents, boards and project cards. Tasks are checked off or dragged to another day right there, and overdue ones wait in one line above today.
+- **Calendar**: one calendar shared by all pages, zooming between Detail, Week and Month. A day shows its own notes and every line linked to it from documents and boards. Tasks are checked off or dragged to another day right there, and overdue ones wait in one line above today.
 - **Whiteboard**: an endless canvas of text cards, images you crop and caption in place, and arrows that stick to items.
-- **Projects**: cards move between a few focus slots, a shelf and Done. A slot named `Creative 2` holds two cards.
-- **Tracker**: a row of days per habit, with goals written in the name: `Run 3x/week`, `Water 8`, `Sleep 7.5h`. Rest days keep the streak.
+- **Tracker**: a row per habit, a dot per day. Click a day when it is done.
 - **Offline first**: edits are kept in the browser and sync through Firestore when you are online. Themes, accent, fonts, spacing and calendar options are in Settings, with JSON backup export and import.
 
 ### Shortcuts
@@ -38,7 +37,7 @@ Settings lists them all. The main ones:
 
 | Keys | Action |
 |---|---|
-| `Ctrl+K` | Search pages, notes, days, boards, habits and projects |
+| `Ctrl+K` | Search pages, notes, days, boards and habits |
 | `Ctrl+.` | Add a task, like `Pay rent @fri` |
 | `Ctrl+\` | Show or hide the sidebar |
 | `F2` | Rename the page |
@@ -104,7 +103,7 @@ firebase deploy
 | `src/app.js` | Shell: views, page header, split panes, phone gestures and global shortcuts |
 | `src/sidebar.js` | Page list, page actions and search |
 | `src/settings.js` | Themes, settings, backup export and import |
-| `src/ui.js` | DOM helpers, dragging and sorting shared by every view |
+| `src/ui.js` | DOM helpers, dragging, renaming and color swatches shared by every view |
 | `src/editor.js` | TipTap editor, toolbar, selection bar and block moving |
 | `src/table.js`, `src/images.js`, `src/suggest.js` | Tables, images and the `/` `@` `<` list inside the editor |
 | `src/print.js` | PDF export through the browser's print window |
@@ -112,8 +111,8 @@ firebase deploy
 | `src/dates.js` | Date and page links, live lists, overdue tasks and moving tasks between days |
 | `src/calendar.js` | Detail, week and month calendar, quick task |
 | `src/board.js` | Whiteboard, with `camera.js` (pan and zoom), `snap.js` (guides), `shapes.js` (geometry), `photo.js` (crop, caption) and `clip.js` (clipboard) |
-| `src/projects.js`, `src/tracker.js` | Projects and Tracker, built on `src/list.js` |
-| `src/history.js` | Undo and redo for Whiteboard, Projects and Tracker |
+| `src/tracker.js` | Habit tracker |
+| `src/history.js` | Undo and redo for Whiteboard |
 | `public/index.html` | Entry point, sign-in and Firebase setup |
 | `public/js/core.js` | Date helpers, local storage and messages |
 | `public/js/merge.js` | Merges the text two people changed at the same time |

@@ -121,7 +121,7 @@ function grab(e,body) {
   }
 }
 export function calendar(body) {
-  level??=Number(pref('zoom')==='last'?pref('calendarZoom'):pref('zoom'))||0
+  level??=Number(pref('calendarZoom'))||0
   dispose(body)
   body.replaceChildren()
   const tools=body.parentNode.querySelector('.tools'), focused=tools.contains(document.activeElement), sunday=pref('weekStart')==='sun'

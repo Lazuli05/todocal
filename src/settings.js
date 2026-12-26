@@ -1,12 +1,11 @@
 import { Download, Upload, LogOut } from 'lucide'
-import { $, el, button, field, download, pickFiles, mobile } from './ui'
-import { palette, swatches } from './list'
+import { $, el, button, field, download, pickFiles, mobile, palette, swatches } from './ui'
 import { pages, views, save, render, configuring } from './app'
 import { addPage, sidebar, removal } from './sidebar'
 
 const defaults={
-  accent:'#639afb',scale:100,collapsed:'false',calendarZoom:0,start:'last',still:'false',spellcheck:'false',hideDone:'false',
-  docFont:'mono',docSize:100,docSpacing:165,docWidth:'full',weekStart:'mon',weekend:'true',zoom:'last'
+  accent:'#639afb',scale:100,collapsed:'false',calendarZoom:0,spellcheck:'false',hideDone:'false',
+  docFont:'mono',docSize:100,docSpacing:165,docWidth:'full',weekStart:'mon',weekend:'true'
 }
 export const pref=name=>String(Store.getPref(name)??defaults[name])
 const looks={dark:'Dark',light:'Light',black:'Black',forest:'Forest',paper:'Paper',rose:'Rose'}
@@ -21,7 +20,7 @@ sun.onchange=calm.onchange=()=>theme()
 export function theme() {
   const root=document.documentElement, look=current()==='system'?system():current()
   root.classList.toggle('light',base(look)==='light')
-  root.classList.toggle('still',pref('still')==='true'||calm.matches)
+  root.classList.toggle('still',calm.matches)
   root.classList.toggle('hideDone',pref('hideDone')==='true')
   root.classList.toggle('readable',pref('docWidth')==='readable')
   root.dataset.look=look
@@ -33,8 +32,8 @@ export function theme() {
   $('meta[name=theme-color]').content=getComputedStyle(root).getPropertyValue('--side')
 }
 const shortcuts=[
-  ['Ctrl K','Search pages and notes'],['Ctrl .','Add a task'],['Ctrl \\','Show or hide the sidebar'],['Alt ↑ / ↓','Move the block or list item · outside text, previous or next page · with Shift, move the page'],['Alt + arrows','On a calendar task, move it to another day'],['F2','Rename the page'],
-  ['#  ##  ###','Heading · click its chevron to fold'],['-  []  1.','Lists · press Space after a marker'],['---','Divider followed by Space'],['**bold**  *italic*  ~~strike~~','Wrap text to format'],['Backspace','Undo a shortcut immediately'],['Enter twice','Leave a list'],['Esc','Clear typing styles or exit a table'],['Ctrl B / I / U','Bold, italic, underline'],['Ctrl S','Strikethrough selection or current line'],['Ctrl Enter','Check a task · fold a heading'],['Ctrl V','Pasted Markdown is formatted · with Shift, plain text'],['Tab / Shift Tab','Indent lists or move between cells and days'],['@today  @fri  @mon-fri','Link a line to dates in this week'],['@!2027-01-01','Countdown to a date'],['@@today  @@mon-fri','Show live entries · Space to finish'],['<Page name>','Link to a page'],['/','Insert a block at the start of a line'],['| a | b |  |||','Table'],['==text==','Highlight'],['Ctrl + scroll','Zoom the board · scroll or hold Space and drag to pan'],['Shift + drag','Select several board items']
+  ['Ctrl K','Search pages and notes'],['Ctrl .','Add a task'],['Ctrl \\','Show or hide the sidebar'],['Alt ↑ / ↓','Move the block, or change page outside text'],['Alt + arrows','Move a calendar task to another day'],['F2','Rename the page'],
+  ['#  ##  ###','Heading'],['-  []  1.','Lists'],['---','Divider'],['**bold**  *italic*  ~~strike~~','Wrap text to format'],['Backspace','Undo the last shortcut'],['Enter twice','Leave a list'],['Esc','Clear typing styles or exit a table'],['Ctrl B / I / U','Bold, italic, underline'],['Ctrl S','Strikethrough selection or current line'],['Ctrl Enter','Check a task · fold a heading'],['Ctrl V','Paste Markdown · with Shift, plain text'],['Tab / Shift Tab','Indent lists or move between cells and days'],['@today  @fri  @mon-fri','Link a line to days'],['@!2027-01-01','Countdown to a date'],['@@today  @@mon-fri','List everything on those days'],['<Page name>','Link to a page'],['/','Insert a block at the start of a line'],['| a | b |  |||','Table'],['==text==','Highlight'],['Ctrl + scroll','Zoom the board'],['Shift + drag','Select several board items']
 ]
 export function settings(body) {
   const sheet=el(body,'div','sheet')
@@ -75,11 +74,9 @@ export function settings(body) {
   const custom=field(accent,'color',pref('accent'),v=>{ set('accent',v); colors.mark(v) },'Custom accent')
   custom.title='Custom accent'
   slide('UI scale','scale',80,150,true)
-  onoff('Reduce motion','still')
   section('Calendar')
   pick('Week starts on','weekStart',{mon:'Monday',sun:'Sunday'})
   onoff('Show weekends','weekend')
-  pick('Opening zoom','zoom',{0:'Detail',1:'Week',2:'Month',last:'Last used'},'From the next start')
   section('Text')
   pick('Font','docFont',{mono:'Mono',sans:'Sans',serif:'Serif'})
   slide('Text size','docSize',80,160)
@@ -87,25 +84,11 @@ export function settings(body) {
   pick('Line width','docWidth',{full:'Full',readable:'Readable'})
   onoff('Spellcheck','spellcheck')
   onoff('Hide completed tasks','hideDone')
-  const sample=el(group,'div','sample')
-  sample.inert=true
-  sample.innerHTML='<div class="ProseMirror"><p>Pack light and check the forecast before leaving.</p><ul data-type="taskList"><li data-checked="true"><label><input type="checkbox" checked></label><div><p>Charge the bike lights</p></div></li><li data-checked="false"><label><input type="checkbox"></label><div><p>Book the cabin <span class="chip">'+fmtDay(keyFor(addDays(today(),2)))+'</span></p></div></li></ul></div>'
   section('General','wide')
-  const start=el(row('Opening page','From the next start'),'select')
-  start.ariaLabel='Opening page'
-  const list=()=>{
-    start.replaceChildren()
-    for (const p of [{id:'last',name:'Last page'},...pages]) el(start,'option','',p.name).value=p.id
-    start.value=pref('start')
-    if (!start.value) start.value='last'
-  }
-  list()
-  body.sync=list
-  start.onchange=()=>set('start',start.value)
   const data=row('Backup','Imported pages are added next to yours'), note=data.parentNode.querySelector('small')
   note.role='status'
   button(data,Download,'Export backup',backup).append('Export')
-  button(data,Upload,'Import backup',()=>pickFiles('.json,application/json',([f])=>f.text().then(restore).catch(()=>'That file is not a Todocal backup.').then(text=>{ if (text) note.textContent=text; list() }))).append('Import')
+  button(data,Upload,'Import backup',()=>pickFiles('.json,application/json',([f])=>f.text().then(restore).catch(()=>'That file is not a Todocal backup.').then(text=>{ if (text) note.textContent=text }))).append('Import')
   button(row('Account'),LogOut,'Sign out',()=>{ removal(); signOutNow() }).append('Sign out')
   const keys=el(el(sheet,'section','wide'),'details')
   keys.open=!mobile.matches
@@ -142,7 +125,7 @@ async function restore(text) {
   for (const [p,page] of added) if (page) {
     const {doc='',board=[]}=fix({doc:page.doc,board:page.board})
     Store.setDoc(p.id,doc)
-    for (const m in views) Store.setItems(p.id,board.filter(i=>i&&(i.view||'Whiteboard')===m),m)
+    for (const m of new Set(board.map(i=>i?.view||'Whiteboard'))) Store.setItems(p.id,board.filter(i=>i&&(i.view||'Whiteboard')===m),m)
   }
   for (const days of Object.values(cal)) for (const [iso,html] of Object.entries(fix(days))) {
     const mine=Store.getDay(iso)

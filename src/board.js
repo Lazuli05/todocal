@@ -1,8 +1,7 @@
 import { Type, ImagePlus, MoveUpRight, Undo2, Redo2, Minus, Plus, Fullscreen, Trash2, Crop, Captions, Copy, BringToFront, SendToBack, Palette, Check, X, RotateCcw } from 'lucide'
-import { el, button, json, pickFiles } from './ui'
+import { el, button, json, pickFiles, swatches } from './ui'
 import { edit, dispose } from './editor'
 import { receive } from './dates'
-import { swatches } from './list'
 import { camera } from './camera'
 import { clipboard } from './clip'
 import { history, record, travel, offer, equal } from './history'
@@ -38,7 +37,7 @@ export function board(body,tools,pageId) {
   function log() {
     const before=present
     present=structuredClone(kept())
-    return record(pageId,'Whiteboard',before,present)
+    return record(pageId,before,present)
   }
   const done=()=>{ save(); return log() }
   const rest=()=>body.focus({preventScroll:true})
