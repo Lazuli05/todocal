@@ -40,9 +40,10 @@ export function camera(body,world,grid,pageId,at,moved) {
     const dx=off(x*z+at.x,w*z,room()[0],24), dy=off(y*z+at.y,h*z,room()[1],84)
     if (dx||dy) pan(dx,dy)
   }
-  function coast([vx,vy],then=performance.now()) {
+  function coast(speed,then=performance.now()) {
+    const [vx,vy]=speed.map(v=>v*Math.min(1,1/Math.hypot(...speed)))
     glide=requestAnimationFrame(now=>{
-      const dt=Math.max(0,now-then), slow=Math.exp(-dt/260)
+      const dt=Math.max(0,now-then), slow=Math.exp(-dt/110)
       at.x+=vx*dt
       at.y+=vy*dt
       paint()

@@ -13,6 +13,10 @@ export function record(pageId,name,before,after) {
   show()?.marks()
   return entry
 }
+export function offer(label,pageId,entry) {
+  entry.label=label
+  toast(label,false,8000,'Undo',()=>travel(false,pageId,entry))
+}
 export function travel(redo,pageId=now,entry) {
   show()?.flush()
   const {past,future}=stacks[pageId], [from,to]=redo?[future,past]:[past,future]
@@ -20,6 +24,8 @@ export function travel(redo,pageId=now,entry) {
   if (!from.includes(entry)) return
   from.splice(from.indexOf(entry),1)
   to.push(entry)
+  const note=document.querySelector('#toast')
+  if (entry.label===note.firstChild.textContent) note.hidden=true
   const {name}=entry, [was,will]=[entry.before,entry.after][redo?'slice':'reverse']()
   const find=(list,{id})=>list.find(i=>i.id===id), list=structuredClone(Store.getItems(pageId,name)).filter(i=>find(will,i)||!find(was,i))
   for (const next of will) {

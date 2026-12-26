@@ -1,6 +1,6 @@
 import { Rows3, Minus } from 'lucide'
-import { $, el, button, field } from './ui'
-import { view, rename, adder, swatches, reorder, lift } from './list'
+import { $, el, button, field, lift } from './ui'
+import { view, rename, adder, starter, swatches, reorder } from './list'
 
 export function parse(text) {
   const [,habit,times]=text.match(/^(.+?)\s+(\d+)\s*(?:x|times)?\s*(?:\/|an? |per )\s*w(?:ee)?k?$/i)||[]
@@ -22,22 +22,24 @@ function write(h,iso,value) {
 export function tick(pageId,title,on) {
   const habits=structuredClone(Store.getItems(pageId,'Tracker')), iso=keyFor(today())
   const h=habits.find(h=>parse(h.name).label.toLowerCase()===title.toLowerCase())
-  if (!h||parse(h.name).typed||on&&read(h,iso)) return
+  const k=h&&parse(h.name)
+  if (!h||k.typed||k.count||on&&read(h,iso)) return
   write(h,iso,on?1:0)
   Store.setItems(pageId,habits,'Tracker')
   $('.tracker')?.draw()
 }
+export function amount(text,unit='') {
+  const value=text.trim().toLowerCase().replace(/,(?=\d{3}$)/,'').replace(',','.'), [,hours,minutes]=unit==='h'&&value.match(/^(\d+)[h:]([0-5]\d)$/)||[]
+  const number=hours?+hours+minutes/60:value.replace(unit.toLowerCase(),'').trim()
+  if (value===REST) return REST
+  if (hours||/^(\d+\.?\d*|\.\d+)?$/.test(number)&&number<1e7) return +(+number).toFixed(2)
+}
 const short=v=>v>=1000?+(v/1000).toFixed(1)+'k':v||''
-const samples=['Read','Run 3x/week','Water 8'].map((name,i)=>{
-  const h={name}
-  for (let d=0;d<21;d++) write(h,keyFor(addDays(today(),-d)),[d%6===4?REST:1,d%2?1:0,8-d*5%7][i])
-  return h
-})
 export function tracker(body,tools,pageId) {
   const day=i=>keyFor(addDays(today(),-i))
   const week=(h,first,of=read)=>[...Array(7).keys()].filter(i=>of(h,keyFor(addDays(first,i)))).length
   const resting=(h,iso)=>raw(h,iso)===REST
-  let span=0
+  let span=0, stale
   const head=el(body,'div','habit days'), top=el(head,'div','name'), corner=button(top,'','Back to today',()=>body.scrollTo({left:0,behavior:'smooth'}))
   const zoom=button(top,Rows3,'Overview',()=>{
     state.year=!state.year
@@ -45,12 +47,13 @@ export function tracker(body,tools,pageId) {
     size()
     fill()
   })
-  const rows=el(body,'div','rows'), foot=el(body,'div','foot'), box=el(foot,'div'), hint=el(foot,'small')
+  const rows=el(body,'div','rows'), foot=el(body,'div','foot')
   const {state,change,update,add,remove,draw,items}=view(body,pageId,'Tracker',build)
-  adder(box,'add','Add a habit',name=>add({name}))
+  const input=adder(foot,'add','Add a habit',name=>add({name})), hint=el(foot,'small','',(matchMedia('(pointer:coarse)').matches?'Hold':'Right-click')+' a day to rest and keep the streak')
   const size=()=>{
     body.classList.toggle('year',!!state.year)
     zoom.setAttribute('aria-pressed',!!state.year)
+    for (const c of rows.querySelectorAll('.cell')) c.inert=!!state.year
   }
   function streak(h,{goal,weekly}) {
     const step=weekly?-7:-1, met=()=>weekly?week(h,d)>=goal:read(h,keyFor(d))>=goal
@@ -97,21 +100,24 @@ export function tracker(body,tools,pageId) {
     input.dataset.key=cell.dataset.key
     input.setAttribute('aria-label',cell.getAttribute('aria-label'))
     const close=(value,focus)=>{
-      if (!input.isConnected) return
       input.onblur=null
       input.replaceWith(cell)
-      if (value===REST||value>=0&&value<1e7) set(row,iso,value===REST?value:+value.toFixed(2))
-      else paint(row)
+      if (value==null) paint(row)
+      else set(row,iso,value)
       if (focus) cell.focus()
+      if (stale) setTimeout(draw)
+      stale=false
     }
-    const value=()=>input.value.trim()===REST?REST:parseFloat(input.value.replace(',','.')||0)
+    const value=()=>amount(input.value,parse(row.habit.name).unit)
     input.onclick=()=>input.select()
-    input.onblur=()=>setTimeout(()=>close(value()))
+    input.onblur=()=>close(value())
     input.onkeydown=e=>{
       e.stopPropagation()
       if (e.key!=='Escape'&&e.key!=='Enter') return
       e.preventDefault()
-      close(e.key==='Enter'?value():null,true)
+      if (e.key==='Escape') return close(null,true)
+      input.ariaInvalid=value()==null
+      if (value()!=null) close(value(),true)
     }
     row.meta.replaceChildren()
     button(row.meta,'Rest','Rest this day, which keeps the streak',()=>close(REST,true)).onmousedown=e=>e.preventDefault()
@@ -142,6 +148,7 @@ export function tracker(body,tools,pageId) {
       }
       c.type='button'
       c.tabIndex=i?-1:0
+      c.inert=!!state.year
       c.dataset.day=iso
       c.dataset.key='cell '+row.habit.id+' '+iso
     }
@@ -151,7 +158,7 @@ export function tracker(body,tools,pageId) {
     const width=head.children[1]?.offsetWidth||(body.clientWidth&&30), need=width?Math.ceil((body.clientWidth*2-body.scrollLeft)/width):0
     if (need>span) {
       span=need+14
-      for (const row of [head,...rows.children]) grow(row)
+      for (const row of body.querySelectorAll('.habit')) grow(row)
     }
     where()
   }
@@ -171,16 +178,16 @@ export function tracker(body,tools,pageId) {
     rows.replaceChildren()
     head.querySelectorAll('.cell').forEach(c=>c.remove())
     const all=items()
-    hint.textContent=all.length?(matchMedia('(pointer:coarse)').matches?'Hold':'Right-click')+' a day to rest and keep the streak':'Try Read, Run 3x/week, Water 8 or Sleep 7.5h'
-    rows.inert=!all.length
-    for (const h of all.length?all:samples) {
+    hint.hidden=!all.length
+    if (!all.length) starter(rows,'Track your habits','Tick a day when you did it. End the name with a goal, like Run 3x/week, Water 8 or Sleep 7.5h.',['Read','Run 3x/week','Water 8'],name=>add({name}),'add')
+    for (const h of all) {
       const row=el(rows,'div','habit'), box=el(row,'div','name')
-      if (h.id) row.dataset.id=h.id
+      row.dataset.id=h.id
       row.habit=h
       row.label=button(box,'','',()=>title(row,h))
       row.label.dataset.key='name '+h.id
       row.meta=el(box,'small')
-      box.onpointerdown=e=>lift(e,'.tracker','.habit','.rows')
+      box.onpointerdown=e=>lift(e,box,()=>$('.tracker'),'.habit','.rows')
       box.onkeydown=e=>{
         const up=e.key==='ArrowUp', to=row[up?'previousElementSibling':'nextElementSibling']
         if (!e.shiftKey||!to||!up&&e.key!=='ArrowDown') return
@@ -189,7 +196,11 @@ export function tracker(body,tools,pageId) {
         draw()
       }
     }
-    for (const row of [head,...rows.children]) grow(row)
+    for (const row of body.querySelectorAll('.habit')) grow(row)
+  }
+  body.sync=()=>{
+    stale=!!rows.querySelector('input.cell')
+    if (!stale) draw()
   }
   body.drop=(node,from)=>{
     change(list=>reorder(list,node.dataset.id,node.nextElementSibling?.dataset.id))
@@ -214,7 +225,7 @@ export function tracker(body,tools,pageId) {
         next.scrollIntoView({block:'nearest',inline:'nearest'})
         fill()
       }
-      else if (move[0]>0) box.firstChild.focus()
+      else if (move[0]>0) input.focus()
     } else if (/^\d$/.test(e.key)&&(k.count||k.typed)) type(c,e.key)
     else if (e.key===REST) set(row,c.dataset.day,REST)
     else if (e.key==='Backspace'||e.key==='Delete') set(row,c.dataset.day,0)
