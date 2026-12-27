@@ -5,6 +5,7 @@ import { closeHistory } from '@tiptap/pm/history'
 import { insertPoint } from '@tiptap/pm/transform'
 import { el, drag, pickFiles } from './ui'
 
+export const unit=6.4
 export async function picture(file) {
   try {
     const img=await createImageBitmap(file)
@@ -80,11 +81,11 @@ export const Picture=Node.create({
     if (previews.has(node.attrs.source)) img.src=previews.get(node.attrs.source)
     else imageUrl(node.attrs.source).then(url=>{ if(url) img.src=url; img.alt='Image unavailable' })
     function apply({attrs:{size,align,caption}}) {
-      const width=clamp(+size,8,100), at=parseFloat(align), free=at>=0, left=free?(100-width)*Math.min(at,100)/100+'%':''
+      const width=Math.max(+size||65,8)*unit+'px', at=parseFloat(align), free=at>=0, left=free?'max(0px,(100% - '+width+')*'+Math.min(at,100)/100+')':''
       dom.style.textAlign=free?'left':align
-      frame.style.width=width+'%'
+      frame.style.width=width
       frame.style.marginLeft=note.style.marginLeft=left
-      note.style.width=free?width+'%':''
+      note.style.width=free?width:''
       note.style.textAlign=free?'center':''
       note.textContent=caption||''
     }
@@ -93,15 +94,15 @@ export const Picture=Node.create({
     const save=attrs=>{ if (attrs&&!gone()) editor.chain().command(({tr})=>!!closeHistory(tr)).setNodeSelection(getPos()).updateAttributes('picture',attrs).run() }
     const preview=attrs=>{ if (!gone()) apply({attrs:{...current().attrs,...attrs}}); return attrs }
     for (const side of [-1,1]) el(frame,'i',side<0?'grip left':'grip').onpointerdown=e=>{
-      const {attrs}=current(), start=frame.offsetWidth, zoom=frame.getBoundingClientRect().width/start
-      const at=parseFloat(attrs.align), size=clamp(+attrs.size,8,100), left=(100-size)*at/100, room=side<0?left+size:100-left
+      const {attrs}=current(), start=frame.offsetWidth, row=dom.clientWidth, least=Math.min(8*unit,row), zoom=frame.getBoundingClientRect().width/start
+      const at=parseFloat(attrs.align), left=(row-start)*at/100, room=side<0?left+start:row-left
       let next
       drag(e,dx=>{
         const by=dx/zoom*side
         if (at>=0) {
-          const wide=clamp((start+by)/dom.clientWidth*100,8,Math.max(8,room)), edge=side<0?room-wide:left
-          next=preview({size:wide,align:wide<100?String(clamp(+(edge/(100-wide)*100).toFixed(1),0,100)):attrs.align})
-        } else next=preview({size:clamp((start+by*(attrs.align==='center'?2:1))/dom.clientWidth*100,8,100)})
+          const wide=clamp(start+by,least,Math.max(least,room)), edge=side<0?room-wide:left
+          next=preview({size:wide/unit,align:wide<row?String(clamp(+(edge/(row-wide)*100).toFixed(1),0,100)):attrs.align})
+        } else next=preview({size:clamp(start+by*(attrs.align==='center'?2:1),least,row)/unit})
       },()=>save(next))
     }
     function slide(e) {

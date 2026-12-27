@@ -1,12 +1,13 @@
 import { $, el } from './ui'
 import { edit, dispose } from './editor'
+import { unit } from './images'
 
 const full=1400
 async function shrink(img) {
   try {
     await img.decode()
     const c=el(null,'canvas'), x=c.getContext('2d'), {naturalWidth:w,naturalHeight:h}=img
-    c.width=Math.max(1,Math.min(w,Math.round(full*(parseFloat(img.parentNode.style.width)||100)/100)))
+    c.width=Math.max(1,Math.min(w,Math.round(full*Math.min(1,parseFloat(img.parentNode.style.width)/unit/100||1))))
     c.height=Math.max(1,Math.round(h*c.width/w))
     x.fillStyle='#fff'
     x.fillRect(0,0,c.width,c.height)

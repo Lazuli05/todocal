@@ -385,6 +385,21 @@ test('an image keeps its own row and drags left and right along it',async({page:
   await pull(frame,0,120)
   expect(await p.locator('.doc .ProseMirror').evaluate(d=>[...d.children].map(n=>n.textContent))).toEqual(['above','below','Map',''])
 })
+test('an image keeps its size when the page is resized and shrinks only to fit',async({page:p})=>{
+  await p.setViewportSize({width:1700,height:800})
+  await p.evaluate(()=>document.querySelector('.doc .editor').editor.commands.setContent('<figure source="data:image/gif;base64,R0lGODlhAQABAAAAACw="></figure><figure source="data:image/gif;base64,R0lGODlhAQABAAAAACw=" size="30" align="25"></figure><p>end</p>'))
+  const doc=p.locator('.doc'), widths=()=>p.locator('.doc .frame').evaluateAll(n=>n.map(n=>n.offsetWidth)), room=()=>doc.evaluate(n=>n.clientWidth)
+  const divider=p.getByRole('separator').first(), was=await room()
+  expect(await widths()).toEqual([416,192])
+  await divider.focus()
+  for (let i=0;i<5;i++) await p.keyboard.press('ArrowRight')
+  expect(await room()).toBeGreaterThan(was+80)
+  expect(await widths()).toEqual([416,192])
+  await p.setViewportSize({width:390,height:800})
+  const [first,second]=await widths()
+  expect(first).toBe(await p.locator('.doc figure').first().evaluate(n=>n.clientWidth))
+  expect(second).toBe(192)
+})
 test('code, merged tables, tasks in cells, image sizes and links survive a trip through Markdown',async({page:p})=>{
   const trip=html=>p.evaluate(async html=>{
     const ed=document.querySelector('.doc .editor').editor, send=(type,clipboardData)=>ed.view.dom.dispatchEvent(new ClipboardEvent(type,{clipboardData,bubbles:true,cancelable:true}))
