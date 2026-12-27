@@ -257,11 +257,11 @@ test('every settings control works from the keyboard',async({page:p})=>{
   const press=async(target,key)=>{ await target.focus(); await p.keyboard.press(key) }
   await press(p.locator('.settings [title=Paper]'),'Enter')
   await expect(p.locator('html')).toHaveAttribute('data-look','paper')
-  await press(p.locator('.settings [title=Serif]'),'Space')
+  await press(p.locator('.settings [title=Trebuchet]'),'Space')
   await press(p.getByLabel('Text size',{exact:true}),'ArrowRight')
   await press(p.getByLabel('UI scale',{exact:true}),'ArrowRight')
   await press(p.locator('.settings summary'),'Enter')
-  expect(await p.evaluate(()=>['docFont','docSize','scale'].map(k=>String(Store.getPref(k))))).toEqual(['serif','105','105'])
+  expect(await p.evaluate(()=>['docFont','docSize','scale'].map(k=>String(Store.getPref(k))))).toEqual(['trebuchet','105','105'])
   await expect(p.locator('.settings dl')).toBeHidden()
 })
 
@@ -269,10 +269,6 @@ const go=(p,name)=>p.locator('nav [title="'+name+'"]').click()
 const drop=async(p,name)=>{
   await p.locator('nav [data-id]',{has:p.locator('[title="'+name+'"]')}).locator('.more').click()
   await p.locator('[title="Delete page"]').click()
-}
-const search=async(p,text)=>{
-  await p.keyboard.press('Control+k')
-  await p.keyboard.type(text)
 }
 test('several deleted pages come back with one Undo or are erased together',async({page:p})=>{
   await p.evaluate(()=>{
@@ -296,17 +292,11 @@ test('several deleted pages come back with one Undo or are erased together',asyn
 })
 const task=(text,date,done)=>'<li data-type="taskItem" data-checked="'+!!done+'"><p>'+text+(date?' <span data-kind="@" data-date="'+date+'" data-until="'+date+'"></span>':'')+'</p></li>'
 const list=items=>'<ul data-type="taskList">'+items+'</ul>'
-test('search and calendar links open the right one of two equal tasks, and moving it back keeps the other',async({page:p})=>{
+test('calendar links open the right one of two equal tasks, and moving it back keeps the other',async({page:p})=>{
   const [a,b,c]=await p.evaluate(()=>[0,1,2].map(n=>keyFor(addDays(today(),n))))
   await p.evaluate(html=>{ Store.setDoc('planner',html); return Store.flushAll() },'<p>Read</p>'+list(task('Read',a))+'<p>filler</p>'.repeat(90)+list(task('Read',b)))
   await p.reload()
   const tasks=p.locator('.doc .ProseMirror>ul li')
-  await search(p,'Read')
-  await expect(p.locator('.found button')).toHaveCount(3)
-  await p.keyboard.press('ArrowDown')
-  await p.keyboard.press('ArrowDown')
-  await p.keyboard.press('Enter')
-  await expect(tasks.nth(1)).toBeInViewport()
   await p.locator('[id="day-'+a+'"] .refs:not(.overdue) button').click()
   await expect(tasks.nth(0)).toBeInViewport()
   await p.locator('[id="day-'+b+'"] .refs input').check()
@@ -323,45 +313,6 @@ test('search and calendar links open the right one of two equal tasks, and movin
   await p.keyboard.press('Alt+ArrowRight')
   await p.locator('#toast').getByText('Undo').click()
   expect(await p.evaluate(([a,b])=>[a,b].map(d=>Store.getDay(d).match(/data-checked="(\w+)/g)),[a,b])).toEqual([['data-checked="false'],['data-checked="true']])
-})
-test('search shows a habit far down, a hidden finished task alone and the row of its page',async({page:p})=>{
-  await p.evaluate(items=>{
-    Store.setPages([{id:'planner',name:'Notes',modes:['Doc']},...Array.from({length:80},(_,i)=>({id:'p'+i,name:'Biology course notes chapter '+(i+1),modes:['Tracker']}))])
-    Store.setItems('p70',items,'Tracker')
-    Store.setDoc('planner','<ul data-type="taskList"><li data-type="taskItem" data-checked="true"><p>first done</p></li><li data-type="taskItem" data-checked="true"><p>second done</p></li></ul>')
-    Store.setPref('hideDone','true')
-    return Store.flushAll()
-  },Array.from({length:60},(_,i)=>habit('h'+i,'Habit '+i+' 3x/week')))
-  await p.reload()
-  await search(p,'Habit 55')
-  await p.keyboard.press('Enter')
-  await expect(p.locator('.habit[data-id=h55]')).toBeInViewport()
-  await expect(p.locator('.habit[data-id=h55] .name')).toBeInViewport({ratio:1})
-  const row=p.locator('nav .current .page')
-  await expect(row).toBeInViewport({ratio:1})
-  await expect(row).toHaveText('Biology course notes chapter 71')
-  const cut=await row.locator('span').evaluate(n=>{
-    return n.scrollWidth>n.clientWidth
-  })
-  expect(cut).toBe(true)
-  await search(p,'second done')
-  await p.keyboard.press('Enter')
-  const done=p.locator('.doc li')
-  await expect(done.nth(1)).toBeVisible()
-  await expect(done.nth(0)).toBeHidden()
-  await search(p,'Biology course notes chapter 1')
-  await p.keyboard.press('Enter')
-  await p.evaluate(()=>document.querySelector('nav .page').click())
-  await expect(p.locator('.doc .ProseMirror')).toBeVisible()
-  await expect(done.nth(1)).toBeHidden()
-})
-test('on a phone Ctrl+K takes the typing away from the page',async({page:p})=>{
-  await p.setViewportSize({width:390,height:844})
-  await p.locator('.doc .ProseMirror').click()
-  await p.keyboard.type('Week')
-  await search(p,'CHEM')
-  await expect(p.getByLabel('Search pages and notes')).toHaveValue('CHEM')
-  await expect(p.locator('.doc .ProseMirror')).toHaveText('Week')
 })
 test('the calendar date never touches its neighbours at any width or scale',async({page:p})=>{
   await p.evaluate(()=>{ Store.setPages([{id:'planner',name:'N',modes:['Calendar']}]); return Store.flushAll() })

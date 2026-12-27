@@ -4,7 +4,7 @@
 }
 :root {
   --accent:#639afb; --soft:color-mix(in srgb,var(--accent) 15%,var(--bg)); --ink:color-mix(in srgb,var(--accent) 72%,var(--fg)); --edge:color-mix(in srgb,var(--muted) 64%,var(--bg));
-  --mono:'SF Mono',Consolas,'Liberation Mono',monospace; --sans:'Segoe UI',system-ui,sans-serif; --serif:Charter,Georgia,serif;
+  --mono:'SF Mono',Consolas,'Liberation Mono',monospace; --sans:'Segoe UI',system-ui,sans-serif; --trebuchet:'Trebuchet MS','Fira Sans',sans-serif;
   --u:calc(1rem/14); --s4:calc(4*var(--u)); --s8:calc(8*var(--u)); --s12:calc(12*var(--u)); --s16:calc(16*var(--u)); --s24:calc(24*var(--u)); --s32:calc(32*var(--u));
   --r6:calc(6*var(--u)); --r8:calc(8*var(--u)); --r12:calc(12*var(--u));
   --control:calc(34*var(--u)); --head:calc(48*var(--u)); --icon:calc(16*var(--u)); --text:calc(13.5*var(--u)); --meta:calc(12*var(--u));
@@ -50,26 +50,16 @@ aside {width:14rem;flex:none;background:var(--side);border-right:1px solid var(-
 header {min-height:var(--head);flex:none;padding:0 var(--s12);border-bottom:1px solid var(--line)}
 aside header {border:0;padding:0 var(--s8);gap:var(--s4)}
 #brand {font:600 1.12rem var(--mono);letter-spacing:-.04em}
-#sync {gap:var(--s4);font-size:var(--meta);transition:none}
+#sync {gap:var(--s4);font-size:var(--meta);transition:none;background:none;color:var(--muted)}
 #sync:before {content:'';width:.5rem;height:.5rem;background:#4fb286;border-radius:50%;flex:none}
-#sync:not(:hover,:focus-visible,.offline,.error) {font-size:0;gap:0}
+#sync:not(:focus-visible,.offline,.error) {font-size:0;gap:0}
 #sync:is(.saving,.offline):before {background:#d19a3f}
+#sync.error {color:var(--danger)}
 #sync.error:before {background:var(--danger)}
-nav,.found {flex:1;overflow:auto;padding:var(--s8)}
+nav {flex:1;overflow:auto;padding:var(--s8)}
 nav>div,.entries>.refs,.whiteboard,.habit {user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 nav>div {position:relative;margin-bottom:var(--s4)}
 .dragging:not(.whiteboard) * {cursor:grabbing}
-.search {position:relative;margin:0 var(--s8)}
-.search>button {position:absolute;left:0}
-.search>button:hover {background:none}
-.search input {background:var(--panel);border-color:transparent;padding:0 3.4rem 0 var(--s32)}
-kbd {font:var(--meta) var(--mono);color:var(--muted);position:absolute;right:var(--s8);pointer-events:none}
-.search:focus-within kbd,.search input:not(:placeholder-shown)+kbd {display:none}
-.found button {width:100%;justify-content:flex-start;align-items:flex-start;text-align:left;white-space:normal;flex-wrap:wrap;gap:0 var(--s8);color:var(--fg);margin-bottom:var(--s4)}
-.found svg {margin-top:.2rem;color:var(--muted)}
-.found span {flex:1;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
-.found small {width:100%;padding-left:var(--s24)}
-.found mark {background:none;color:var(--ink);font-weight:600}
 .rowActions {padding:0 0 var(--s4) var(--s8);margin-left:var(--s16);border-left:1px solid var(--border);animation:appear var(--slow)}
 .rowActions>button {width:100%;justify-content:flex-start}
 .rename {display:flex;flex:1;align-items:center;min-width:0;width:100%;font-weight:600}
@@ -91,9 +81,8 @@ nav>div:is(:hover,:focus-within,.current) .more {opacity:1}
 footer {flex-direction:column;gap:var(--s4);padding:var(--s8);border-top:1px solid var(--line)}
 @media(min-width:761px) {
   .compact {width:calc(48*var(--u))}
-  .compact .current .page:after {inset-inline:auto 0}
-  .compact :is(#brand,.more,.add span,footer span,.gone span,.page svg,.search input,kbd,.rowActions) {display:none}
-  .compact .search>button {position:static;width:100%}
+  .compact .current .page:after {inset:0;width:auto;border:1.5px solid var(--accent);border-radius:inherit;background:none}
+  .compact :is(#brand,.more,.add span,footer span,.gone span,.page svg,.rowActions) {display:none}
   .compact header {flex-direction:column;padding:var(--s8);gap:0}
   .compact .gone {padding:var(--s4)}
   .compact .gone button {width:100%}
@@ -158,6 +147,7 @@ section:hover>header>.expand,.expand:is(:focus-visible,.solo) {opacity:1}
 .settings .control input[type=color] {width:var(--control);padding:2px;cursor:pointer}
 .settings .control .value {width:3.6rem;font-family:var(--mono)}
 .settings .control .look {background:var(--bg);color:var(--fg)}
+.settings .sample {margin:0 0 var(--s8);padding:var(--s12);border-radius:var(--r6);background:var(--bg);font:var(--docSize)/var(--leading) var(--doc);font-variant-ligatures:none;overflow-wrap:anywhere}
 .settings .colors {--icon:calc(20*var(--u))}
 .settings dl {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(24rem,100%),1fr));gap:var(--s8) var(--s32);margin:var(--s8) 0;font-size:var(--text)}
 .settings dl>div {display:grid;grid-template-columns:minmax(0,13rem) 1fr;gap:var(--s16)}
@@ -402,7 +392,7 @@ main>#toast.error {position:static;transform:none;max-width:none;justify-content
   :root {--control:44px; --head:48px; --icon:19px; --text:14px; --meta:max(12px,.86rem)}
   body {flex-direction:column;padding:env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left)}
   main {min-height:0}
-  main,.panes,.doc,.settings,.calendar:not([data-zoom=month]) :is(.days,.entries),aside,nav,.found {touch-action:pan-y pinch-zoom}
+  main,.panes,.doc,.settings,.calendar:not([data-zoom=month]) :is(.days,.entries),aside,nav {touch-action:pan-y pinch-zoom}
   .panes>section {min-width:0}
   .dock {display:flex;gap:4px;background:var(--side);border-top:1px solid var(--line);padding:4px 4px calc(4px + env(safe-area-inset-bottom))}
   .dock>button {flex:1 1 auto;min-width:0;flex-direction:column;gap:2px;font-size:12px;padding:4px 0;min-height:48px;-webkit-tap-highlight-color:transparent}
@@ -416,7 +406,7 @@ main>#toast.error {position:static;transform:none;max-width:none;justify-content
   .format .formats button {flex:none;min-width:44px;margin:0}
   aside {position:fixed;inset:0 auto 0 0;z-index:12;width:min(20rem,86vw);padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom) env(safe-area-inset-left);box-shadow:0 0 0 100vmax #0007;transition:transform var(--slow) ease-out,box-shadow var(--slow)}
   aside.compact {transform:translateX(-100%);visibility:hidden;box-shadow:0 0 0 100vmax #0000;transition:transform var(--slow) ease-out,visibility var(--slow),box-shadow var(--slow)}
-  aside header button:not(#sync),.task,.toggles span,kbd {display:none}
+  aside header button:not(#sync),.task,.toggles span {display:none}
   .title:not(.back) svg {display:block}
   header .title {max-width:100%;flex:1;justify-content:flex-start;gap:12px;font-size:1.12rem}
   main>header {flex-wrap:wrap;padding:2px 4px;align-items:center;gap:0}
@@ -427,7 +417,6 @@ main>#toast.error {position:static;transform:none;max-width:none;justify-content
   header>.rename input {max-width:none}
   .rowActions .toggles {padding:4px 0}
   button:not(.chip,.fold,.refs button,.swatch) {min-height:44px;min-width:40px}
-  .search input {padding-left:44px}
   .panes>section>header {min-height:48px;padding:0 4px}
   .panes>section>header:not(:has(.tools>*)) {display:none}
   .week button {padding:4px;min-width:38px}

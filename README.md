@@ -37,7 +37,6 @@ Settings lists them all. The main ones:
 
 | Keys | Action |
 |---|---|
-| `Ctrl+K` | Search pages, notes, days, boards and habits |
 | `Ctrl+.` | Add a task, like `Pay rent @fri` |
 | `Ctrl+\` | Show or hide the sidebar |
 | `F2` | Rename the page |
@@ -101,7 +100,7 @@ firebase deploy
 | Path | Description |
 |---|---|
 | `src/app.js` | Shell: views, page header, split panes, phone gestures and global shortcuts |
-| `src/sidebar.js` | Page list, page actions and search |
+| `src/sidebar.js` | Page list and page actions |
 | `src/settings.js` | Themes, settings, backup export and import |
 | `src/ui.js` | DOM helpers, dragging, renaming and color swatches shared by every view |
 | `src/editor.js` | TipTap editor, toolbar, selection bar and block moving |

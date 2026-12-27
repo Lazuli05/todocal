@@ -6,7 +6,7 @@ import { calendar, quickTask } from './calendar'
 import { tracker } from './tracker'
 import { refresh, receive } from './dates'
 import { theme, pref, settings } from './settings'
-import { sidebar, rename, removal, search, unique, full, pageMenu } from './sidebar'
+import { sidebar, rename, removal, unique, full, pageMenu } from './sidebar'
 
 export const views = {
   Doc:{icon:FileText,mount(body) {
@@ -58,7 +58,7 @@ export const write=()=>$('.doc .editor')?.editor.commands.focus('end')
 export const filled=id=>Object.keys(views).filter(m=>m==='Doc'?Store.getDoc(id):Store.getItems(id,m).length)
 const least=()=>23*parseFloat(getComputedStyle(document.documentElement).fontSize)
 const room=width=>Math.max(1,Math.floor((innerWidth/least()*23-width)/23))
-export const compact=()=>side.classList.toggle('compact',mobile.matches||pref('collapsed')==='true'||!!page&&!configuring&&!solo&&Math.min(3,page.modes.length)>room(14))
+const compact=()=>side.classList.toggle('compact',mobile.matches||pref('collapsed')==='true'||!!page&&!configuring&&!solo&&Math.min(3,page.modes.length)>room(14))
 const collapse=()=>{
   const small=side.classList.toggle('compact')
   if (mobile.matches) return
@@ -337,7 +337,7 @@ screen.onresize=()=>{
 document.addEventListener('keydown',e=>{
   if (!page||e.isComposing) return
   const mod=(e.ctrlKey||e.metaKey)&&!e.altKey&&!e.shiftKey, arrow=e.altKey&&!e.ctrlKey&&!e.target.closest?.('.ProseMirror,.calendar .refs :is(li,span)')&&{ArrowUp:-1,ArrowDown:1}[e.key]
-  const act=mod&&e.key.toLowerCase()==='k'?search:mod&&(e.key==='\\'||e.code==='Backslash')?collapse:mod&&e.key==='.'?quickTask
+  const act=mod&&(e.key==='\\'||e.code==='Backslash')?collapse:mod&&e.key==='.'?quickTask
     :arrow?()=>step(arrow,e.shiftKey):e.key==='F2'&&!configuring?()=>rename(title,page,write)
     :e.key==='Escape'&&configuring&&!e.target.closest('aside,.quick')?()=>openPage(page):null
   if (!act) return

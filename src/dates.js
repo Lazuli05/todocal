@@ -110,18 +110,17 @@ export const Reference=Node.create({
 const cache=new Map()
 let lines, names, unfolded
 const items=root=>[...root.querySelectorAll('li[data-type=taskItem]')]
-export function plain(node) {
+function plain(node) {
   const copy=node.cloneNode(true)
   for (const n of copy.querySelectorAll('[data-kind],[data-dt],[data-cd],.token')) n.remove()
   return copy.textContent.trim()
 }
-export const counter=(seen={})=>key=>(seen[key]=(seen[key]??-1)+1)
 function scan(k,raw,p,mode,date) {
   if (!raw) return []
   if (cache.get(k)?.raw===raw) return cache.get(k).rows
   const rows=[]
   function read(html,it) {
-    const root=template(legacy(html)).content, stamps=[...root.querySelectorAll('[data-date]')], tasks=items(root), count=counter()
+    const root=template(legacy(html)).content, stamps=[...root.querySelectorAll('[data-date]')], tasks=items(root), seen={}
     for (const n of root.querySelectorAll('[data-kind="@@"]')) n.remove()
     for (const n of root.querySelectorAll('[data-target]')) n.textContent=label(n.dataset)
     const blocks=root.querySelectorAll(prose+',li,div')
@@ -130,7 +129,7 @@ function scan(k,raw,p,mode,date) {
       const chips=[...block.querySelectorAll('[data-date]')], marks=chips.map(n=>[stamps.indexOf(n),n.dataset.date,n.dataset.until||n.dataset.date])
       const dates=marks.map(([,a,b])=>[a,b])
       if (date) dates.push([date,date])
-      const key=plain(block), nth=count(key)
+      const key=plain(block), nth=seen[key]=(seen[key]??-1)+1
       if (!dates.length) continue
       const n=tasks.indexOf(block.closest?.('li'))
       for (const chip of chips) chip.remove()
@@ -257,11 +256,11 @@ export function reveal({p,mode,id,date,text,plain:key,nth=0}) {
   document.querySelectorAll('.shown[data-checked]').forEach(n=>n.classList.remove('shown'))
   if (date) openDate(date)
   else openPage(pages.find(o=>o.id===p?.id),mode)
-  const find=()=>date?$('[id="day-'+date+'"]'):id?$(mode==='Tracker'?'.habit[data-id="'+id+'"]':'[id="box-'+id+'"]'):$('section[data-mode="'+mode+'"]')
+  const find=()=>date?$('[id="day-'+date+'"]'):id?$('[id="box-'+id+'"]'):$('section[data-mode="'+mode+'"]')
   find()?.reveal?.()
   const root=find()
   const seek=()=>{
-    const all=[...root?.querySelectorAll(prose+',figcaption,button,span')||[]].filter(n=>!n.closest('.refs')&&(key?plain(n)===key:n.textContent.trim()===text)&&!n.parentNode.closest(prose))
+    const all=[...root?.querySelectorAll(prose+',button,span')||[]].filter(n=>!n.closest('.refs')&&(key?plain(n)===key:n.textContent.trim()===text)&&!n.parentNode.closest(prose))
     return all[nth]||all[0]
   }
   for (let i=0;i<6;i++) {

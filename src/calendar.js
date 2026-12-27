@@ -18,8 +18,8 @@ export function openDate(date) {
   if (row) flash(row,'nearest')
 }
 export function quickTask() {
-  const old=$('.quick')
-  if (old) return old.contains(document.activeElement)?old.leave():old.querySelector('input').focus()
+  const old=$('.quick'), input=old?.querySelector('input')
+  if (old) return old.contains(document.activeElement)||!input.value.trim()?old.leave():input.focus()
   const at=document.activeElement, back=at.closest('.editor')?.editor, caret=back?.state.selection
   const form=el($('main'),'form','quick')
   const leave=form.leave=()=>{

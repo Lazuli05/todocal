@@ -358,6 +358,18 @@ test('a quick task goes to the day it names without leaving the page',async({pag
   await expect(p.locator('.quick')).toHaveCount(0)
 })
 
+test('Add task closes an empty quick task and keeps a typed one',async({page:p})=>{
+  const add=p.locator('footer [title="Add task"]'), quick=p.locator('.quick')
+  await add.click()
+  await expect(quick).toHaveCount(1)
+  await add.click()
+  await expect(quick).toHaveCount(0)
+  await add.click()
+  await p.keyboard.type('Buy milk')
+  await add.click()
+  await expect(quick.getByLabel('New task')).toHaveValue('Buy milk')
+  await expect(quick.getByLabel('New task')).toBeFocused()
+})
 test('a day picked at the edge of a month stays chosen when the grid moves',async({page:p})=>{
   const click=t=>p.locator('[title="'+t+'"]:visible').first().click()
   await p.setViewportSize({width:375,height:812})

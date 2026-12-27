@@ -8,6 +8,7 @@ const defaults={
   docFont:'mono',docSize:100,docSpacing:165,docWidth:'full',weekStart:'mon',weekend:'true'
 }
 export const pref=name=>String(Store.getPref(name)??defaults[name])
+const fonts={mono:'Mono',sans:'Sans',trebuchet:'Trebuchet'}, font=()=>pref('docFont') in fonts?pref('docFont'):'trebuchet'
 const looks={dark:'Dark',light:'Light',black:'Black',forest:'Forest',paper:'Paper',rose:'Rose'}
 const bright=['light','paper','rose'], sun=matchMedia('(prefers-color-scheme:light)'), calm=matchMedia('(prefers-reduced-motion:reduce)')
 const base=look=>bright.includes(look)?'light':'dark'
@@ -25,14 +26,14 @@ export function theme() {
   root.classList.toggle('readable',pref('docWidth')==='readable')
   root.dataset.look=look
   root.style.setProperty('--accent',pref('accent'))
-  root.style.setProperty('--doc','var(--'+pref('docFont')+')')
+  root.style.setProperty('--doc','var(--'+font()+')')
   root.style.setProperty('--docSize',pref('docSize')/100+'em')
   root.style.setProperty('--leading',pref('docSpacing')/100)
   root.style.fontSize=pref('scale')*.14+'px'
   $('meta[name=theme-color]').content=getComputedStyle(root).getPropertyValue('--side')
 }
 const shortcuts=[
-  ['Ctrl K','Search pages and notes'],['Ctrl .','Add a task'],['Ctrl \\','Show or hide the sidebar'],['Alt ↑ / ↓','Move the block, or change page outside text'],['Alt + arrows','Move a calendar task to another day'],['F2','Rename the page'],['Click a view','Show or hide it'],['Double-click a view','Fill the window with it'],
+  ['Ctrl .','Add a task'],['Ctrl \\','Show or hide the sidebar'],['Alt ↑ / ↓','Move the block, or change page outside text'],['Alt + arrows','Move a calendar task to another day'],['F2','Rename the page'],['Click a view','Show or hide it'],['Double-click a view','Fill the window with it'],
   ['#  ##  ###','Heading'],['-  []  1.','Lists'],['---','Divider'],['**bold**  *italic*  ~~strike~~','Wrap text to format'],['Backspace','Undo the last shortcut'],['Enter twice','Leave a list'],['Esc','Clear typing styles or exit a table'],['Ctrl B / I / U','Bold, italic, underline'],['Ctrl S','Strikethrough selection or current line'],['Ctrl Enter','Check a task · fold a heading'],['Ctrl V','Paste Markdown · with Shift, plain text'],['Tab / Shift Tab','Indent lists or move between cells and days'],['@today  @fri  @mon-fri','Link a line to days'],['@!2027-01-01','Countdown to a date'],['@@today  @@mon-fri','List everything on those days'],['<Page name>','Link to a page'],['/','Insert a block at the start of a line'],['| a | b |  |||','Table'],['==text==','Highlight'],['Ctrl + scroll','Zoom the board'],['Shift + drag','Select several board items']
 ]
 export function settings(body) {
@@ -78,7 +79,8 @@ export function settings(body) {
   pick('Week starts on','weekStart',{mon:'Monday',sun:'Sunday'})
   onoff('Show weekends','weekend')
   section('Text')
-  pick('Font','docFont',{mono:'Mono',sans:'Sans',serif:'Serif'})
+  for (const b of pick('Font','docFont',fonts,'',font).children) b.style.fontFamily='var(--'+b.value+')'
+  el(group,'p','sample','The quick brown fox jumps over the lazy dog. Pay rent on Friday, water the plants and call home at 10:45.')
   slide('Text size','docSize',80,160)
   slide('Line spacing','docSpacing',120,220)
   pick('Line width','docWidth',{full:'Full',readable:'Readable'})

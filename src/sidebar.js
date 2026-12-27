@@ -1,22 +1,13 @@
-import { Plus, Search, Users, Ellipsis, Pencil, Link, CopyPlus, Trash2, CalendarDays, Download, Printer, Undo2 } from 'lucide'
-import { $, el, template, button, field, sortable, download, mobile, rename as retitle } from './ui'
-import { views, pages, page, configuring, save, compact, openPage, toggle, filled, write, heading } from './app'
+import { Plus, Users, Ellipsis, Pencil, Link, CopyPlus, Trash2, Download, Printer, Undo2 } from 'lucide'
+import { $, el, button, sortable, download, mobile, rename as retitle } from './ui'
+import { views, pages, page, configuring, save, openPage, toggle, filled, write, heading } from './app'
 import { markdown } from './editor'
 import { print } from './print'
-import { plain, reveal, counter } from './dates'
 
-const nav=$('nav'), side=$('aside'), found=el(null,'div','found'), gone=el(null,'div','gone')
-const box=el(null,'label','search')
-nav.before(box,found)
+const nav=$('nav'), side=$('aside'), gone=el(null,'div','gone')
 nav.after(gone)
 gone.role='status'
-box.append(button(null,Search,'Search',()=>search()))
-const query=field(box,'text','',find,'Search pages and notes')
-query.placeholder='Search'
-query.enterKeyHint='go'
-el(box,'kbd','','Ctrl K')
-found.hidden=true
-let open, lines=[], doomed=[], timer, drawn
+let open, doomed=[], timer, drawn
 
 export const unique=(name,p)=>{
   const taken=n=>pages.some(o=>o.id!==p?.id&&o.name.toLowerCase()===n.toLowerCase())
@@ -177,67 +168,4 @@ nav.oncontextmenu=e=>{
 nav.ondblclick=e=>{
   const row=e.target.closest('.page')?.closest('[data-id]')
   if (row&&!side.classList.contains('compact')&&!mobile.matches) edit(row.dataset.id)
-}
-
-function read(html,at) {
-  const {content}=template(html), count=counter(), blocks=[...content.querySelectorAll('p,h1,h2,h3,h4,h5,h6,pre,div,figcaption')].filter(n=>!n.querySelector('p,div,h1,h2,h3,h4,h5,h6,pre'))
-  for (const n of blocks.length?blocks:[content]) if (n.textContent.trim()) lines.push({...at,text:n.textContent.trim(),plain:plain(n),nth:count(plain(n))})
-}
-export function search() {
-  side.classList.remove('compact')
-  query.focus()
-  query.select()
-}
-query.onfocus=()=>{
-  lines=[]
-  for (const p of pages) {
-    read(Store.getDoc(p.id),{p,mode:'Doc'})
-    for (const mode in views) for (const item of mode==='Doc'?[]:Store.getItems(p.id,mode)) {
-      for (const k of ['html','text','caption','name']) {
-        if (typeof item[k]==='string'&&!(k==='text'&&item.html!=null)) read(k==='html'?item[k]:textToHtml(item[k]),{p,mode,id:item.id})
-      }
-    }
-  }
-  for (const date of Store.dayKeys().sort().reverse()) read(Store.getDay(date),{date})
-  if (query.value) find(query.value)
-}
-Store.onChange(()=>query===document.activeElement&&query.value&&query.onfocus())
-function leave() {
-  query.value=''
-  lines=[]
-  find('')
-  compact()
-}
-query.onblur=()=>{ if (!query.value) leave() }
-function find(text) {
-  const words=text.toLowerCase().split(/\s+/).filter(Boolean), hit=s=>words.every(w=>s.toLowerCase().includes(w))
-  found.hidden=!words.length
-  nav.hidden=!!words.length
-  found.replaceChildren()
-  if (!words.length) return
-  const result=(icon,label,source,go)=>{
-    const b=button(found,icon,label,()=>{ leave(); go() }), body=el(b,'span')
-    const at=label.toLowerCase().indexOf(words[0]), from=at>28?at-20:0
-    body.append(from?'…':'',label.slice(from,at),el(null,'mark','',label.slice(at,at+words[0].length)),label.slice(at+words[0].length,from+160))
-    if (source) el(b,'small','',source)
-  }
-  for (const p of pages) if (hit(p.name)) result(views[p.modes[0]].icon,p.name,'',()=>openPage(p))
-  for (const l of lines.filter(l=>hit(l.text)).slice(0,60)) result(l.date?CalendarDays:views[l.mode].icon,l.text,l.date?fmtDay(l.date):l.p.name,()=>reveal(l))
-  if (!found.children.length) el(found,'p','notice muted','Nothing found')
-  found.firstChild.classList.add('active')
-}
-query.onkeydown=e=>{
-  const active=found.querySelector('.active'), move={ArrowDown:'nextElementSibling',ArrowUp:'previousElementSibling'}[e.key]
-  if (e.isComposing) return
-  if (e.key==='Escape') { leave(); query.blur() }
-  else if (e.key==='Enter') active?.click()
-  else if (move) {
-    const next=active?.[move]
-    if (next) {
-      active.classList.remove('active')
-      next.classList.add('active')
-      next.scrollIntoView({block:'nearest'})
-    }
-  } else return
-  e.preventDefault()
 }
