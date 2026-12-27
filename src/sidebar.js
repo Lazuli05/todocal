@@ -1,6 +1,6 @@
 import { Plus, Search, Users, Ellipsis, Pencil, Link, CopyPlus, Trash2, CalendarDays, Download, Printer, Undo2 } from 'lucide'
 import { $, el, template, button, field, sortable, download, mobile, rename as retitle } from './ui'
-import { views, pages, page, configuring, save, compact, openPage, toggle, arrange, filled, write, heading } from './app'
+import { views, pages, page, configuring, save, compact, openPage, toggle, filled, write, heading } from './app'
 import { markdown } from './editor'
 import { print } from './print'
 import { plain, reveal, counter } from './dates'
@@ -94,11 +94,27 @@ function share(p) {
   const link=Store.share(p)
   navigator.clipboard.writeText(link).then(()=>toast('Link copied. Anyone who opens it and signs in can edit this page.'),()=>toast(link,false,0))
 }
+function exports(act,now) {
+  const {id}=now()
+  if (!Store.getDoc(id)) return
+  act(Printer,'Export as PDF','PDF',()=>print(now().name,Store.getDoc(id)))
+  act(Download,'Export as Markdown','Markdown',()=>download(now().name+'.md','text/markdown',markdown(Store.getDoc(id))))
+}
+function erase(act,now) {
+  const word=Store.isGuest(now().id)?'Remove':'Delete'
+  act(Trash2,word+' page',word,()=>remove(now()),'danger')
+}
+export function pageMenu(box,host) {
+  const act=(icon,title,text,click,cls)=>button(box,icon,title,()=>{ box.hidePopover(); click() },cls).append(text)
+  act(Pencil,'Rename page','Rename',()=>rename(host,page,write))
+  exports(act,()=>page)
+  erase(act,()=>page)
+}
 function actions(row,{id}) {
-  const list=el(row,'div','rowActions'), guest=Store.isGuest(id), now=()=>pages.find(o=>o.id===id), p=now()
+  const list=el(row,'div','rowActions'), now=()=>pages.find(o=>o.id===id), p=now()
   if (mobile.matches) {
     const strip=el(list,'div','toggles')
-    for (const m of arrange(p)) button(strip,views[m].icon,m,()=>toggle(now(),m)).setAttribute('aria-pressed',p.modes.includes(m))
+    for (const m in views) button(strip,views[m].icon,m,()=>toggle(now(),m)).setAttribute('aria-pressed',p.modes.includes(m))
   }
   const act=(icon,title,text,click,cls)=>button(list,icon,title,()=>{ open=null; sidebar(); click() },cls).append(text)
   act(Pencil,'Rename page','Rename',()=>edit(p.id))
@@ -111,11 +127,8 @@ function actions(row,{id}) {
       openPage(copy)
     })
   }
-  if (Store.getDoc(id)) {
-    act(Printer,'Export as PDF','PDF',()=>print(now().name,Store.getDoc(id)))
-    act(Download,'Export as Markdown','Markdown',()=>download(now().name+'.md','text/markdown',markdown(Store.getDoc(id))))
-  }
-  act(Trash2,guest?'Remove page':'Delete page',guest?'Remove':'Delete',()=>remove(now()),'danger')
+  exports(act,now)
+  erase(act,now)
 }
 const edit=id=>rename(nav.querySelector('[data-id="'+id+'"] .page'),pages.find(p=>p.id===id))
 const expand=id=>{

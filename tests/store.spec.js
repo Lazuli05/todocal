@@ -92,8 +92,8 @@ test('views dropped by the older version come back while they hold items',async(
   await server(p,'meta:overview',d=>{ d.pages=d.pages.map(({id,name,modes})=>({id,name:name+'!',modes})) })
   await expect(p.locator('.title')).toHaveText('Notes!')
   await expect(p.locator('.tracker')).toContainText('Read')
-  await p.locator('[title="Add a view"]').click()
-  await p.locator('.toggles [title=Tracker]').click()
+  await p.locator('[title="Choose views"]').click()
+  await p.locator('.menu [title=Tracker]').click()
   await flush(p)
   await p.reload()
   await expect(p.locator('.doc')).toBeVisible()
@@ -405,13 +405,13 @@ test('indicators and sliders stand out in the bright themes',async({page:p})=>{
     expect(await ratio('.days .now strong','boxShadow')).toBeGreaterThan(3)
   }
 })
-test('a blank page offers the other views by name until another page is opened',async({page:p})=>{
+test('a blank page lists only its own views',async({page:p})=>{
   await p.locator('nav .add').click()
   await p.keyboard.press('Enter')
   await expect(p.locator('.doc .ProseMirror')).toBeFocused()
-  await expect(p.locator('header>.toggles button')).toHaveText(['Doc','Calendar','Whiteboard','Tracker','View'])
+  await expect(p.locator('header>.toggles button')).toHaveText(['Doc'])
   await p.keyboard.type('text')
   await go(p,'Vision Board')
   await go(p,'Untitled')
-  await expect(p.locator('header>.toggles button')).toHaveText(['Doc','View'])
+  await expect(p.locator('header>.toggles button')).toHaveText(['Doc'])
 })

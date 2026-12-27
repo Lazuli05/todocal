@@ -306,6 +306,7 @@ test('the calendar keeps the chosen day through every zoom level',async({page:p}
   await p.mouse.wheel(0,120)
   await p.keyboard.up('Control')
   await expect(calendar).toHaveAttribute('data-zoom','month')
+  await expect(p.locator('.day.chosen')).toHaveCSS('box-shadow','none')
   await expect(p.locator('.day.chosen')).toHaveAttribute('data-iso','2027-03-18')
 })
 

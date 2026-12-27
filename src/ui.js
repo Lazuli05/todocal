@@ -157,6 +157,23 @@ export function rename(node,value,save,remove,done=()=>{}) {
   input.select()
   return form
 }
+export function menu(anchor,fill) {
+  const box=el(document.body,'div','menu')
+  box.popover='auto'
+  anchor.popoverTargetElement=box
+  anchor.setAttribute('aria-expanded',false)
+  box.addEventListener('beforetoggle',e=>{
+    const open=e.newState==='open', {left,bottom}=anchor.getBoundingClientRect()
+    anchor.setAttribute('aria-expanded',open)
+    if (!open) return
+    box.replaceChildren()
+    fill(box)
+    box.style.left='min('+left+'px,100vw - 13rem)'
+    box.style.top=bottom+4+'px'
+  })
+  box.addEventListener('toggle',e=>{ if (e.newState==='closed') box.replaceChildren() })
+  return box
+}
 export const palette={Blue:'#639afb',Green:'#3fae8a',Yellow:'#d6a13a',Red:'#e0705c',Purple:'#b07be0',Pink:'#d879c9',Teal:'#3bb0c9',Grey:'#8a94a6'}
 export function swatches(parent,now,pick,colors={'No color':'',...palette}) {
   const set=el(parent,'span','colors')

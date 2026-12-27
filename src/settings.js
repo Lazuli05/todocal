@@ -32,7 +32,7 @@ export function theme() {
   $('meta[name=theme-color]').content=getComputedStyle(root).getPropertyValue('--side')
 }
 const shortcuts=[
-  ['Ctrl K','Search pages and notes'],['Ctrl .','Add a task'],['Ctrl \\','Show or hide the sidebar'],['Alt ↑ / ↓','Move the block, or change page outside text'],['Alt + arrows','Move a calendar task to another day'],['F2','Rename the page'],
+  ['Ctrl K','Search pages and notes'],['Ctrl .','Add a task'],['Ctrl \\','Show or hide the sidebar'],['Alt ↑ / ↓','Move the block, or change page outside text'],['Alt + arrows','Move a calendar task to another day'],['F2','Rename the page'],['Click a view','Show or hide it'],['Double-click a view','Fill the window with it'],
   ['#  ##  ###','Heading'],['-  []  1.','Lists'],['---','Divider'],['**bold**  *italic*  ~~strike~~','Wrap text to format'],['Backspace','Undo the last shortcut'],['Enter twice','Leave a list'],['Esc','Clear typing styles or exit a table'],['Ctrl B / I / U','Bold, italic, underline'],['Ctrl S','Strikethrough selection or current line'],['Ctrl Enter','Check a task · fold a heading'],['Ctrl V','Paste Markdown · with Shift, plain text'],['Tab / Shift Tab','Indent lists or move between cells and days'],['@today  @fri  @mon-fri','Link a line to days'],['@!2027-01-01','Countdown to a date'],['@@today  @@mon-fri','List everything on those days'],['<Page name>','Link to a page'],['/','Insert a block at the start of a line'],['| a | b |  |||','Table'],['==text==','Highlight'],['Ctrl + scroll','Zoom the board'],['Shift + drag','Select several board items']
 ]
 export function settings(body) {

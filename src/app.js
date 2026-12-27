@@ -1,12 +1,12 @@
 import { PanelLeft, Menu, ArrowLeft, Settings, Plus, Check, SquareCheckBig, FileText, CalendarDays, PanelsTopLeft, CalendarCheck2, Maximize2, Minimize2 } from 'lucide'
-import { $, el, icon, button, drag, sortable, json, lifted, mobile } from './ui'
+import { $, el, icon, button, drag, sortable, json, lifted, menu, mobile } from './ui'
 import { edit, toolbar, dispose, sync } from './editor'
 import { board } from './board'
 import { calendar, quickTask } from './calendar'
 import { tracker } from './tracker'
 import { refresh, receive } from './dates'
 import { theme, pref, settings } from './settings'
-import { sidebar, rename, removal, search, unique, full } from './sidebar'
+import { sidebar, rename, removal, search, unique, full, pageMenu } from './sidebar'
 
 export const views = {
   Doc:{icon:FileText,mount(body) {
@@ -21,16 +21,38 @@ export const views = {
 }
 const main=$('main'), side=$('aside'), status=$('#sync')
 const head=el(main,'header'), panes=el(main,'div','panes'), dock=el(document.body,'div','dock')
-const title=button(head,Menu,'',()=>configuring?openPage(page):mobile.matches?side.classList.toggle('compact'):rename(title,page,write),'title')
-const name=el(title,'span'), toggles=el(head,'div','toggles'), format=el(head,'div','tools format'), history=el(head,'div','history')
+const title=button(head,Menu,'',e=>{
+  if (!configuring&&!mobile.matches) return
+  e.preventDefault()
+  configuring?openPage(page):side.classList.toggle('compact')
+},'title')
+const name=el(title,'span'), toggles=el(head,'div','toggles'), plus=button(head,Plus,'Choose views',null,'plus'), format=el(head,'div','tools format'), history=el(head,'div','history')
 toolbar(format,history)
+menu(title,box=>pageMenu(box,title))
+const picker=menu(plus,box=>{
+  for (const m in views) {
+    const b=button(box,views[m].icon,m,()=>{
+      toggle(page,m)
+      if (mobile.matches&&page.modes.includes(m)) openPage(page,m)
+    })
+    b.append(el(null,'span','',m),icon(Check))
+  }
+  mark()
+})
+const mark=()=>{
+  for (const b of picker.children) {
+    const on=page.modes.includes(b.title)
+    b.setAttribute('aria-pressed',on)
+    b.disabled=on&&page.modes.length===1
+  }
+}
 head.after($('#toast'))
 status.onclick=()=>{
   Store.flushAll()
   if (status.matches('.error')) toast(status.title,true)
 }
 export let pages, page, configuring
-let solo, order, adding, recent=[]
+let solo, pressed, recent=[]
 export const save=()=>Store.setPages(pages)
 export const write=()=>$('.doc .editor')?.editor.commands.focus('end')
 export const filled=id=>Object.keys(views).filter(m=>m==='Doc'?Store.getDoc(id):Store.getItems(id,m).length)
@@ -45,7 +67,6 @@ const collapse=()=>{
   layout()
   header()
 }
-export const arrange=p=>[...p.modes,...Object.keys(views).filter(m=>!p.modes.includes(m))]
 function load() {
   const last=Local.get('active')
   pages = Store.getPages().map(p=>({...p}))
@@ -54,21 +75,17 @@ function load() {
     Store.seedPages(pages)
   }
   page = pages.find(p=>p.id===page?.id) || pages.find(p=>p.id===last) || pages[0]
-  order=arrange(page)
 }
 export function openPage(p,mode) {
   if (!p) return toast('That page was deleted.')
   document.activeElement.blur()
   if (mobile.matches) compact()
   const same=p.id===page.id&&!configuring
-  if (!same) {
-    order=arrange(p)
-    adding=!filled(p.id).length
-    recent=[]
-  }
+  if (!same) recent=[]
   page=p
   configuring=false
   solo=mode&&(mobile.matches||!p.modes.includes(mode))?mode:null
+  if (mode&&!solo&&!shown().includes(mode)) show(mode)
   Local.set('active',p.id)
   if (same) return arrive()
   render()
@@ -83,49 +100,57 @@ export function toggle(p,m) {
   const on=p.modes.includes(m), here=p===page
   if (on&&p.modes.length===1) return
   p.modes=on?p.modes.filter(o=>o!==m):[...p.modes,m]
-  if (here) {
-    p.modes.sort((a,b)=>order.indexOf(a)-order.indexOf(b))
-    adding=on||!filled(p.id).length
-  }
   save()
   if (!here) return sidebar()
   if (on&&solo===m) solo=null
-  on||mobile.matches?arrive():pick(m)
+  if (!on&&!mobile.matches) show(m)
+  arrive()
 }
-function pick(m) {
+const hidden=()=>json(Local.get(page.id+':hidden'),[])
+const hide=list=>Local.set(page.id+':hidden',JSON.stringify(list))
+function show(m) {
+  hide(hidden().filter(o=>o!==m))
   recent=[m,...recent.filter(o=>o!==m)]
   solo=null
+}
+function press(m,e) {
+  if (e.detail>1) {
+    if (e.detail>2||pressed?.m!==m) return
+    hide(pressed.hidden)
+    recent=pressed.recent
+    solo=pressed.solo===m||page.modes.length<2?null:m
+    return arrive()
+  }
+  pressed={m,solo,recent,hidden:hidden()}
+  const now=shown()
+  if (solo&&page.modes.includes(solo)) solo=solo===m?null:m
+  else if (solo||!now.includes(m)) show(m)
+  else if (now.length>1) hide(page.modes.filter(o=>o===m||!now.includes(o)))
+  else return
   arrive()
 }
 export function heading() {
   name.textContent=configuring?'Settings':page.name
   document.title=name.textContent+' · Todocal'
-  title.title=title.ariaLabel=configuring?'Back to '+page.name:(mobile.matches?'Pages: ':'Rename page: ')+page.name
+  title.title=title.ariaLabel=configuring?'Back to '+page.name:(mobile.matches?'Pages: ':'Page menu: ')+page.name
   title.classList.toggle('back',!!configuring)
   title.replaceChildren(icon(configuring?ArrowLeft:Menu),name)
 }
 function header() {
-  const held=toggles.contains(document.activeElement)&&document.activeElement.title
   heading()
-  toggles.replaceChildren()
-  toggles.classList.toggle('fresh',!configuring&&!!adding&&!filled(page.id).length)
-  if (!configuring) {
-    for (const m of order) {
-      const on=page.modes.includes(m)
-      if (!on&&!adding) continue
-      const b=button(toggles,views[m].icon,m,()=>{
-        if (!mobile.matches) return on&&(solo||!shown().includes(m))?pick(m):toggle(page,m)
-        if (!on) toggle(page,m)
-        openPage(page,m)
-      },on?'sort':'off')
+  const list=configuring?[]:page.modes
+  plus.hidden=!!configuring
+  for (const b of [...toggles.children]) if (!list.includes(b.title)) b.remove()
+  list.forEach((m,i)=>{
+    let b=[...toggles.children].find(n=>n.title===m)
+    if (!b) {
+      b=button(null,views[m].icon,m,e=>press(m,e),'sort')
       el(b,'span','',m)
-      b.setAttribute('aria-pressed',shown().includes(m))
     }
-    const more=button(toggles,Plus,'Add a view',()=>{ adding=!adding; header() })
-    el(more,'span','','View')
-    more.setAttribute('aria-expanded',!!adding)
-    if (held) toggles.querySelector('[title="'+held+'"]')?.focus()
-  }
+    if (toggles.children[i]!==b) toggles.insertBefore(b,toggles.children[i]||null)
+    b.setAttribute('aria-pressed',shown().includes(m))
+  })
+  mark()
   dock.replaceChildren()
   if (mobile.matches) {
     for (const m of tabs()) {
@@ -138,19 +163,19 @@ function header() {
     button(dock,Check,'Done',()=>document.activeElement.blur(),'done')
     history.before(status)
   } else {
-    toggles.after(format)
+    plus.after(format)
     $('aside header').append(status)
   }
 }
 const shown=()=>{
   if (mobile.matches||solo) return [solo||page.modes[0]]
-  const top=[...new Set([...recent,...page.modes])].filter(m=>page.modes.includes(m)).slice(0,Math.min(3,room(side.matches('.compact')?3.5:14)))
+  const off=hidden(), on=page.modes.filter(m=>!off.includes(m)), open=on.length?on:page.modes
+  const top=[...new Set([...recent,...open])].filter(m=>open.includes(m)).slice(0,Math.min(3,room(side.matches('.compact')?3.5:14)))
   return page.modes.filter(m=>top.includes(m))
 }
 const tabs=()=>[...new Set([...page.modes,...shown(),...mobile.matches?['Calendar']:[]])]
 sortable(toggles,'x',(from,to)=>{
   page.modes.splice(to,0,...page.modes.splice(from,1))
-  order=arrange(page)
   save()
   arrive()
 })
@@ -330,7 +355,6 @@ Store.init().then(()=>{
   const later=debounce(()=>{ refresh(); sidebar() },160)
   Store.onChange(ev=>{
     later()
-    if (toggles.matches('.fresh')&&filled(page.id).length) header()
     if (!ev.remote) return
     if (ev.type==='page') {
       if (ev.id!==page.id||configuring) return

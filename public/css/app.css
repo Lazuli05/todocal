@@ -112,11 +112,18 @@ main>header {align-items:flex-start;padding-block:calc(7*var(--u));container-typ
 .fixed {pointer-events:none}
 .title {font-weight:600;font-size:1.05rem;color:var(--fg);max-width:16rem;min-width:0;flex:0 1 auto}
 .title:not(.back) svg {display:none}
-header>.rename {width:14rem;font-size:1.05rem;flex:none}
+header>.rename {width:auto;font-size:1.05rem;flex:none}
+header>.rename input {field-sizing:content;width:auto;min-width:4rem;max-width:16rem;padding-inline:calc(var(--s8) - 1px)}
 .toggles {display:flex;gap:var(--s4);flex:none}
 .toggles button {touch-action:pan-y}
-.toggles .off {animation:appear var(--slow)}
-.toggles [aria-expanded=true] svg {rotate:45deg}
+.plus {margin-left:calc(-1*var(--s4))}
+header>[aria-expanded=true] {background:var(--panel);color:var(--fg)}
+.menu:popover-open {position:fixed;inset:auto;margin:0;width:12rem;display:flex;flex-direction:column;padding:var(--s4);border:1px solid var(--border);border-radius:var(--r8);background:var(--side);color:var(--fg);box-shadow:var(--shadow)}
+.menu button {justify-content:flex-start}
+.menu button:not(.danger) {color:var(--fg)}
+.menu span {flex:1;text-align:left}
+.menu [aria-pressed] svg:last-child {color:var(--ink)}
+.menu [aria-pressed=false] svg:last-child {visibility:hidden}
 .tools,.history,.formats,.selectionBar {display:flex;gap:1px}
 .tools button {padding:var(--s4) var(--s8)}
 .format {flex:1;align-items:flex-start;min-width:0}
@@ -127,7 +134,7 @@ header>.rename {width:14rem;font-size:1.05rem;flex:none}
 .formats button:nth-child(4n+5):nth-child(-n+9) {margin-left:var(--s8)}
 .history {margin-left:auto}
 .spare {display:none}
-@container (max-width:66rem) {.toggles:not(.fresh) span {display:none}}
+@container (max-width:66rem) {.toggles span {display:none}}
 .panes>section>header {min-height:calc(40*var(--u));padding:0 var(--s8);gap:var(--s4)}
 section>header>.tools {flex:1;flex-wrap:wrap;min-width:0}
 .panes>section>header:not(:has(.tools>*)) {position:absolute;top:var(--s4);right:var(--s4);padding:0;min-height:0;border:0;z-index:4}
@@ -409,15 +416,15 @@ main>#toast.error {position:static;transform:none;max-width:none;justify-content
   .format .formats button {flex:none;min-width:44px;margin:0}
   aside {position:fixed;inset:0 auto 0 0;z-index:12;width:min(20rem,86vw);padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom) env(safe-area-inset-left);box-shadow:0 0 0 100vmax #0007;transition:transform var(--slow) ease-out,box-shadow var(--slow)}
   aside.compact {transform:translateX(-100%);visibility:hidden;box-shadow:0 0 0 100vmax #0000;transition:transform var(--slow) ease-out,visibility var(--slow),box-shadow var(--slow)}
-  aside header button:not(#sync),.task,.toggles:not(.fresh) span,kbd {display:none}
+  aside header button:not(#sync),.task,.toggles span,kbd {display:none}
   .title:not(.back) svg {display:block}
   header .title {max-width:100%;flex:1;justify-content:flex-start;gap:12px;font-size:1.12rem}
   main>header {flex-wrap:wrap;padding:2px 4px;align-items:center;gap:0}
-  main>header .toggles:not(.fresh),.fresh [title='Add a view'] {display:none}
-  .fresh {order:1;flex:1 0 100%;overflow-x:auto;scrollbar-width:none}
-  .fresh button {flex:none;touch-action:pan-x}
+  main>header .toggles {display:none}
+  .plus {margin:0}
   .history button {min-width:44px}
   header>.rename {flex:1}
+  header>.rename input {max-width:none}
   .rowActions .toggles {padding:4px 0}
   button:not(.chip,.fold,.refs button,.swatch) {min-height:44px;min-width:40px}
   .search input {padding-left:44px}
@@ -470,7 +477,6 @@ main>#toast.error {position:static;transform:none;max-width:none;justify-content
 .weekday {display:grid;place-items:center;font-size:.77rem;text-transform:uppercase;color:var(--muted);background:var(--side)}
 .days .day {display:block;position:relative;border-radius:0;border:solid var(--line);border-width:0 0 1px 1px;min-height:0;min-width:0;overflow:hidden;text-align:left;padding:0;color:var(--fg)}
 .day.outside {color:var(--muted);background:var(--side)}
-.day.chosen {box-shadow:inset 0 0 0 1px var(--ink)}
 .day:hover {background:var(--panel)}
 .day strong {position:absolute;top:4px;left:4px;display:grid;place-items:center;width:1.8rem;height:1.8rem;font:1rem var(--mono);border-radius:50%}
 .previewLines {position:absolute;inset:calc(1.8rem + 8px) 5px 3px;font-size:.84rem;line-height:1.55}
