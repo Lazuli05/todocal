@@ -210,7 +210,7 @@ figure>.frame {max-width:100%;cursor:move}
 figure .grip:after {content:'';position:absolute;inset:-12px}
 .grip.left {right:auto;left:-4px;cursor:nesw-resize}
 figure:not(:hover,.ProseMirror-selectednode) .grip {opacity:0;pointer-events:none}
-.uploading .frame {width:min(100%,416px)}
+.uploading .frame {width:min(65%,416px)}
 .uploading {margin:var(--s12) 0;line-height:0;text-align:center;animation:uploading 1.1s infinite alternate ease-in-out}
 @keyframes uploading {from {opacity:.65} to {opacity:.35}}
 .grid {--bar:14px;position:relative;margin:.1rem 0 .3rem}

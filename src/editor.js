@@ -11,7 +11,7 @@ import { Bold, Italic, Underline, Strikethrough, List, ListOrdered, ListChecks, 
 import { Highlighter, TextQuote, Code, Link, Captions, Trash2, GripVertical, ArrowUp, ArrowDown } from 'lucide'
 import { $, el, template, button, field, drag, toolbox, mobile } from './ui'
 import { choose, Reference, dates, links, web } from './dates'
-import { addImages, pickImage, Picture, Uploads, unit } from './images'
+import { addImages, pickImage, Picture, Uploads } from './images'
 import { DataTable, sheet, tableMenu, inside, addTable as table } from './table'
 import { Suggest, suggest, starts } from './suggest'
 import { blocks as write, copied, marked, tidy, toHtml } from './markdown'
@@ -275,10 +275,10 @@ const headings=[1,2,3].map((level,i)=>[[Heading1,Heading2,Heading3][i],'Heading 
 const aligns=run=>['left','center','right'].map((align,i)=>[[AlignLeft,AlignCenter,AlignRight][i],'Align '+align,run(align)])
 const adjust=change=>chain((c,ed)=>c.command(({tr,state:{selection:{from,node}}})=>{
   if (node?.type.name!=='picture') return false
-  for (const [k,v] of Object.entries(change(node.attrs,ed.view.nodeDOM(from).clientWidth/unit))) tr.setNodeAttribute(from,k,v)
+  for (const [k,v] of Object.entries(change(node.attrs,ed.view.nodeDOM(from)))) tr.setNodeAttribute(from,k,v)
   return true
 }))
-const resize=by=>adjust(({size},room)=>({size:clamp(Math.round(Math.min(+size,room)+by),10,Math.max(10,Math.floor(room)))}))
+const resize=by=>adjust((_,{clientWidth:page,firstChild:frame})=>({size:clamp(Math.round(frame.offsetWidth/page*100+by),10,100),page}))
 const caption=ed=>ask('Caption',ed.state.selection.node.attrs.caption||'',v=>adjust(()=>({caption:v||null}))(ed))
 function link(ed) {
   const {from,to}=ed.state.selection, text=ed.state.doc.textBetween(from,to), known=web(text)

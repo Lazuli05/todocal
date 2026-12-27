@@ -26,7 +26,7 @@ const kids=node=>node.content.content
 const indent=(text,by)=>text.replace(/\n(?=.)/g,'\n'+' '.repeat(by))
 const row=cells=>'| '+cells.join(' | ')+' |', grid=(rows,cols,cell)=>Array.from({length:rows},(_,r)=>row(Array.from({length:cols},(_,c)=>cell(r*cols+c))))
 function block(node) {
-  const {name}=node.type, {level,start,source,caption,size,align,language}=node.attrs
+  const {name}=node.type, {level,start,source,caption,size,align,page,language}=node.attrs
   if (name==='heading') return '#'.repeat(level)+' '+inline(kids(node))
   if (node.type.spec.code) {
     const text=node.textContent, fence='`'.repeat(Math.max(3,...(text.match(/`+/g)||[]).map(t=>t.length+1)))
@@ -34,7 +34,7 @@ function block(node) {
   }
   if (node.isTextblock) return inline(kids(node))
   if (name==='horizontalRule') return '---'
-  if (name==='picture') return '!['+(caption||'Image')+']('+source+(+size===65&&align==='center'?'':' "'+Math.round(size)+'% '+align+'"')+')'
+  if (name==='picture') return '!['+(caption||'Image')+']('+source+(+size===65&&align==='center'&&!page?'':' "'+Math.round(size)+'% '+align+(page?' '+page+'px':'')+'"')+')'
   if (name==='blockquote') return blocks(node).replace(/^/gm,'> ').replace(/^> $/gm,'>')
   if (name==='table') {
     const {map,width,height}=TableMap.get(node)
@@ -81,7 +81,7 @@ export function toHtml(text) {
   let out='', i=0
   const take=test=>{ const start=i; while (i<lines.length&&test(lines[i])) i++; return lines.slice(start,i) }
   while (i<lines.length) {
-    const line=lines[i], fence=line.match(/^\s*(```+|~~~+)\s*([\w+#-]*)/), head=line.match(/^(#{1,6})\s+(.*?)(\s+#+)?$/), first=line.match(item), image=line.trim().match(/^!\[(.*?)\]\((fbimg:[\w-]+|data:image\/[^\s)]+)(?: "(\d+)% ([\w.]+)")?\)$/)
+    const line=lines[i], fence=line.match(/^\s*(```+|~~~+)\s*([\w+#-]*)/), head=line.match(/^(#{1,6})\s+(.*?)(\s+#+)?$/), first=line.match(item), image=line.trim().match(/^!\[(.*?)\]\((fbimg:[\w-]+|data:image\/[^\s)]+)(?: "(\d+)% ([\w.]+)(?: (\d+)px)?")?\)$/)
     if (!line.trim()) i++
     else if (fence) {
       i++
@@ -89,7 +89,7 @@ export function toHtml(text) {
       i++
     } else if (head) { out+='<h'+head[1].length+'>'+spans(head[2])+'</h'+head[1].length+'>'; i++ }
     else if (/^\s*([-*_])(\s*\1){2,}\s*$/.test(line)) { out+='<hr>'; i++ }
-    else if (image) { out+='<figure source="'+image[2]+'"'+(image[1]&&image[1]!=='Image'?' caption="'+escapeHtml(image[1])+'"':'')+(image[3]?' size="'+image[3]+'" align="'+image[4]+'"':'')+'></figure>'; i++ }
+    else if (image) { out+='<figure source="'+image[2]+'"'+(image[1]&&image[1]!=='Image'?' caption="'+escapeHtml(image[1])+'"':'')+(image[3]?' size="'+image[3]+'" align="'+image[4]+'"':'')+(image[5]?' page="'+image[5]+'"':'')+'></figure>'; i++ }
     else if (/^\s*>/.test(line)) out+='<blockquote>'+toHtml(take(l=>/^\s*>/.test(l)).map(l=>l.replace(/^\s*> ?/,'')))+'</blockquote>'
     else if (/^\s*\|.*\|\s*$/.test(line)) {
       const rows=take(l=>/^\s*\|.*\|\s*$/.test(l)), headed=/^[\s|:-]+$/.test(rows[1]||'')
