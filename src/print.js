@@ -27,7 +27,7 @@ export async function print(name,html) {
   dispose(draft)
   draft.remove()
   copy.contentEditable='false'
-  copy.querySelectorAll('.folded').forEach(n=>n.classList.remove('folded'))
+  copy.querySelectorAll('.folded').forEach(n=>n.remove())
   copy.querySelectorAll('li[data-checked]').forEach(n=>n.classList.add('shown'))
   if (copy.firstChild.textContent.trim()!==name) el(page,'h1','',name)
   page.append(copy)

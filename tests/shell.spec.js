@@ -610,13 +610,13 @@ test('the save status is readable and errors stay until dismissed',async({page:p
   await p.getByRole('button',{name:'Dismiss'}).click()
   await expect(p.locator('#toast')).toBeHidden()
 })
-test('a page is exported as a PDF with its folded text, finished tasks and images',async({page:p},info)=>{
+test('a page is exported as a PDF with collapsed sections left out, finished tasks and images',async({page:p},info)=>{
   await p.evaluate(()=>{
     const c=Object.assign(document.createElement('canvas'),{width:2200,height:1100})
     c.getContext('2d').fillRect(0,0,2200,1100)
     Store.setPref('hideDone','true')
     Store.setPref('theme','dark')
-    Store.setDoc('planner','<h2 data-closed="1">Plan</h2><p>folded line</p><ul data-type="taskList"><li data-type="taskItem" data-checked="true"><p>finished</p></li></ul><figure source="'+c.toDataURL()+'" caption="Map"></figure><table><tbody><tr><td><p>cell</p></td></tr></tbody></table>'+'<p>filler</p>'.repeat(80)+'<p>The end</p>')
+    Store.setDoc('planner','<h2 data-closed="1">Plan</h2><p>folded line</p><h2>Open</h2><p>open line</p><ul data-type="taskList"><li data-type="taskItem" data-checked="true"><p>finished</p></li></ul><figure source="'+c.toDataURL()+'" caption="Map"></figure><table><tbody><tr><td><p>cell</p></td></tr></tbody></table>'+'<p>filler</p>'.repeat(80)+'<p>The end</p>')
     return Store.flushAll()
   })
   await p.reload()
@@ -627,7 +627,8 @@ test('a page is exported as a PDF with its folded text, finished tasks and image
   await expect(p.locator('.print')).toBeHidden()
   await p.emulateMedia({media:'print'})
   await expect(p.locator('main')).toBeHidden()
-  for (const text of ['folded line','finished','Map','cell','The end']) await expect(p.locator('.print').getByText(text,{exact:true})).toBeVisible()
+  for (const text of ['Plan','open line','finished','Map','cell','The end']) await expect(p.locator('.print').getByText(text,{exact:true})).toBeVisible()
+  await expect(p.locator('.print').getByText('folded line',{exact:true})).toHaveCount(0)
   await expect(p.locator('.print>h1')).toHaveText('Notes')
   expect(await p.locator('.print img').evaluate(n=>n.naturalWidth)).toBe(910)
   const pdf=await p.pdf({path:info.outputPath('page.pdf'),preferCSSPageSize:true})
