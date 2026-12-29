@@ -111,6 +111,7 @@ header>[aria-expanded=true] {background:var(--panel);color:var(--fg)}
 .menu button {justify-content:flex-start}
 .menu button:not(.danger) {color:var(--fg)}
 .menu span {flex:1;text-align:left}
+.menu hr {width:100%;margin:var(--s4) 0;border:0;border-top:1px solid var(--border)}
 .menu [aria-pressed] svg:last-child {color:var(--ink)}
 .menu [aria-pressed=false] svg:last-child {visibility:hidden}
 .tools,.history,.formats,.selectionBar {display:flex;gap:1px}

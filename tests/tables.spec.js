@@ -223,6 +223,48 @@ test('a cell is split into columns or rows by right click and the delete button 
     await expect(bar.locator('button').last()).toHaveAttribute('title',name)
   }
 })
+test('the right click menu offers what fits the cell, row, column or table',async({page:p})=>{
+  await load(p,table(['a','b','c'],['d','e','f'],['g','h','i']))
+  await p.reload()
+  const doc=p.locator('.doc'), cells=doc.locator('td'), menu=p.locator('.menu:popover-open'), track=axis=>doc.locator('.track.'+axis)
+  const edits=()=>menu.locator('button').evaluateAll(all=>all.map(b=>b.title).filter(t=>/^(Insert|Delete)/.test(t)))
+  const pick=async title=>{ await menu.getByTitle(title,{exact:true}).click(); await expect(menu).toHaveCount(0) }
+  const undone=async()=>{ await p.keyboard.press('Control+z'); await expect(cells).toHaveText([...'abcdefghi']) }
+  const row=['Insert row above','Insert row below'], col=['Insert column left','Insert column right']
+  await cells.first().click()
+  for (const [title,left] of [
+    ['Insert row above',['a','b','c','','','','d','e','f','g','h','i']],
+    ['Insert row below',['a','b','c','d','e','f','','','','g','h','i']],
+    ['Insert column left',['a','','b','c','d','','e','f','g','','h','i']],
+    ['Insert column right',['a','b','','c','d','e','','f','g','h','','i']],
+    ['Delete row',[...'abcghi']],
+    ['Delete column',[...'acdfgi']]
+  ]) {
+    await cells.nth(4).click({button:'right'})
+    expect(await edits()).toEqual([...row,...col,'Delete row','Delete column'])
+    await pick(title)
+    await expect(cells).toHaveText(left)
+    await undone()
+  }
+  await track('col').nth(1).click({button:'right'})
+  expect(await edits()).toEqual([...col,'Delete column'])
+  await pick('Delete column')
+  await expect(cells).toHaveText([...'acdfgi'])
+  await undone()
+  await track('row').first().click()
+  await track('row').nth(1).click({modifiers:['Shift']})
+  await track('row').nth(1).click({button:'right'})
+  expect(await edits()).toEqual([...row,'Delete 2 rows'])
+  await pick('Delete 2 rows')
+  await expect(cells).toHaveText([...'ghi'])
+  await undone()
+  await track('row').first().click()
+  await track('row').last().click({modifiers:['Shift']})
+  await cells.nth(4).click({button:'right'})
+  expect(await edits()).toEqual([...row,...col,'Delete table'])
+  await pick('Delete table')
+  await expect(cells).toHaveCount(0)
+})
 test.describe('tables on a phone',()=>{
   test.use({viewport:{width:390,height:422},isMobile:true,hasTouch:true})
   test('a swipe beside a row border scrolls, the handle resizes and words stay whole',async({page:p,context})=>{
