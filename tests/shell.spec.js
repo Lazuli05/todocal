@@ -749,3 +749,9 @@ test('phone page actions add and remove views, never the last',async({page:p})=>
   expect(await p.evaluate(()=>Store.getPages()[0].modes)).toEqual(['Doc'])
   await expect(p.locator('.doc')).toBeVisible()
 })
+test('a reload stays on the open page despite an old synced one',async({page:p})=>{
+  await overviewFromServer(p,{prefs:{active:'planner'}})
+  await p.locator('nav [title="Vision Board"]').click()
+  await p.reload()
+  await expect(p.locator('nav .current .page')).toHaveAttribute('title','Vision Board')
+})

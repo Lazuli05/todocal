@@ -137,7 +137,7 @@ const Store = (() => {
     }
     overview = next;
     watchGuestPages();
-    for (const [k, v] of Object.entries(next.prefs)) if (v != null) Local.set(k, String(v));
+    for (const [k, v] of Object.entries(next.prefs)) if (v != null && k !== "active") Local.set(k, String(v));
     emit({ type, pagesChanged: !same(prev.pages, next.pages), remote: true });
   }
 
@@ -336,7 +336,7 @@ const Store = (() => {
       calMap.set(month, { [iso]: v, ...calMap.get(month) });
       targets.push("cal:" + month);
     }
-    for (const k of ["active", "theme", "accent", "scale", "calendarZoom", "collapsed"]) {
+    for (const k of ["theme", "accent", "scale", "calendarZoom", "collapsed"]) {
       const v = Local.get(k);
       if (v != null) overview.prefs[k] = v;
     }
