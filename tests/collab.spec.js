@@ -61,6 +61,69 @@ test('random edits by two people never lose a new word, also when a save is repe
   })
   expect(bad).toEqual([0,undefined])
 })
+test('a table changed by two people keeps its shape and the work of both',async({page:p})=>{
+  const table=(...rows)=>'<table><tbody>'+rows.map(r=>'<tr>'+r.split(',').map(c=>'<td><p>'+c+'</p></td>').join('')+'</tr>').join('')+'</tbody></table>'
+  const cases=[
+    ['a row and a column',['a,b','c,d'],['a,b','x,y','c,d'],['a,n,b','c,m,d'],['a,n,b','x,,y','c,m,d']],
+    ['two rows in one place',['a,b'],['a,b','x,'],['a,b','y,'],['a,b','x,','y,']],
+    ['a moved row and a written one',['a,1','b,2','c,3'],['c,3','a,1','b,2'],['a,1','b,2 more','c,3'],['c,3','a,1','b,2 more']],
+    ['a moved column and a new row',['a,b,c','1,2,3'],['c,a,b','3,1,2'],['a,b,c','1,2,3','4,5,6'],['c,a,b','3,1,2','6,4,5']],
+    ['a row deleted while it is written',['a','b','c'],['a','c'],['a','b now','c'],['a','b now','c']],
+    ['a row and a column deleted',['a,b,c','d,e,f','g,h,i'],['a,b,c','g,h,i'],['a,c','d,f','g,i'],['a,c','g,i']],
+    ['two cells written',[',',','],['x,',','],[',',',y'],['x,',',y']]
+  ].map(([name,...tables])=>[name,...tables.map(rows=>table(...rows))])
+  const out=await p.evaluate(cases=>cases.map(([,was,mine,theirs])=>{
+    const t=document.createElement('template')
+    t.innerHTML=Store.merge(was,mine,theirs,'doc')
+    return [...t.content.querySelectorAll('tr')].map(r=>[...r.cells].map(c=>c.textContent).join(','))
+  }),cases)
+  const read=html=>html.match(/<tr>.*?<\/tr>/g).map(r=>r.replace(/<\/td><td>/g,',').replace(/<[^>]*>/g,''))
+  expect(Object.fromEntries(cases.map(([name],i)=>[name,out[i]]))).toEqual(Object.fromEntries(cases.map(([name,,,,want])=>[name,read(want)])))
+})
+test('random table edits by two people lose no words and keep the table whole',async({page:p})=>{
+  const out=await p.evaluate(()=>{
+    const ed=document.querySelector('.doc .editor').editor
+    let seed=5, made=0
+    const rand=n=>(seed=(seed*1103515245+12345)%2147483648,Math.floor(seed/65536)%n)
+    const T=g=>'<table><tbody>'+g.map(r=>'<tr>'+r.map(c=>'<td><p>'+c+'</p></td>').join('')+'</tr>').join('')+'</tbody></table>'
+    const canon=h=>{ ed.commands.setContent(h,{emitUpdate:false}); return ed.getHTML() }
+    const change=(h,who)=>{
+      canon(h)
+      const add=[]
+      for (let n=1+rand(3);n--;) {
+        const cells=[]; ed.state.doc.descendants((n,at)=>{ if (/^table(Cell|Header)$/.test(n.type.name)) cells.push(at) })
+        const a=cells[rand(cells.length)], b=cells[rand(cells.length)], k=rand(11)
+        ed.commands.setTextSelection(a+2)
+        if (k<3) { const w=who+(++made)+'q'; add.push(w); ed.commands.insertContentAt(a+2,w+' ') }
+        else if (k===3) ed.commands.addRowAfter()
+        else if (k===4) ed.commands.addColumnBefore()
+        else if (k===5&&ed.can().deleteRow()) ed.commands.deleteRow()
+        else if (k===6&&ed.can().deleteColumn()) ed.commands.deleteColumn()
+        else if (k===7) { ed.commands.setCellSelection({anchorCell:a,headCell:b}); ed.commands.mergeCells() }
+        else if (k===8) ed.commands.splitCell()
+        else if (k===9) { ed.commands.setCellSelection({anchorCell:a,headCell:a}); ed.commands.setCellAttribute(rand(2)?'height':'background',rand(2)?'40':'60') }
+        else { ed.commands.setCellSelection({anchorCell:a,headCell:a}); ed.commands.setCellAttribute('colwidth',Array(ed.state.doc.nodeAt(a).attrs.colspan).fill(90)) }
+        if (!ed.getHTML().includes('<table')) return change(h,who)
+      }
+      const html=ed.getHTML()
+      return [html,add.filter(w=>html.includes(w))]
+    }
+    const fails=[]
+    for (let count=0;count<120;count++) {
+      const g=Array.from({length:1+rand(4)},()=>0), wd=1+rand(4)
+      const w=canon(T(g.map(()=>Array.from({length:wd},()=>rand(3)?'w'+rand(40):''))))
+      const [m,x]=change(w,'a'), [t,y]=change(w,'b')
+      const got=Store.merge(w,m,t,'doc'), again=Store.merge(w,m,got,'doc',true)
+      const cnt=(h,w)=>h.split(w).length-1
+      const lost=[...x,...y].filter(w=>cnt(got,w)!==1||cnt(again,w)<1)
+      const tidy=h=>h.replace(/ +<\/p>/g,'</p>')
+      const back=canon(got)
+      if (lost.length||tidy(back)!==tidy(got)) fails.push([lost.join(),w,m,t,got,back===got?'same':back,again])
+    }
+    return [fails.length,fails[0]]
+  })
+  expect(out).toEqual([0,undefined])
+})
 test('a long document edited far apart merges quickly',async({page:p})=>{
   const [time,ok]=await p.evaluate(()=>{
     const lines=Array.from({length:9000},(_,i)=>'<p>Line '+i+' with some words in it that repeat</p>'), edit=(list,by)=>list.map((l,i)=>i%450===by?l.replace('</p>',' by'+by+'</p>'):l).join('')

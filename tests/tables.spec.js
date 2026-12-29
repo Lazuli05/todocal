@@ -169,6 +169,60 @@ test('a failed upload leaves the paragraph whole',async({page:p})=>{
   await expect(doc.locator('.uploading')).toHaveCount(0)
   await expect(doc.locator('p')).toHaveText(['hello world'])
 })
+const paste=(p,data)=>p.evaluate(data=>{ const clipboardData=new DataTransfer(); for (const t in data) clipboardData.setData(t,data[t]); document.activeElement.dispatchEvent(new ClipboardEvent('paste',{clipboardData,bubbles:true,cancelable:true})) },data)
+const html=p=>p.locator('.doc .ProseMirror').evaluate(n=>n.editor.getHTML())
+const table=(...rows)=>'<table><tbody>'+rows.map(r=>'<tr>'+r.map(c=>'<td><p>'+c+'</p></td>').join('')+'</tr>').join('')+'</tbody></table>'
+const load=(p,doc)=>p.evaluate(doc=>{ Store.setDoc('planner',doc); return Store.flushAll() },doc)
+const far=(p,edit)=>p.evaluate(edit=>{
+  const old=JSON.parse(localStorage.getItem('fb:pages:planner')), theirs={...old,doc:edit.reduce((doc,[a,b])=>doc.replace(a,b),old.doc),t:old.t+1}
+  localStorage.setItem('fb:pages:planner',JSON.stringify(theirs))
+  window.watchers.pages({metadata:{},docChanges:()=>[{type:'modified',doc:{id:'planner',data:()=>theirs}}]})
+},edit)
+test('a paste into a table is undone alone, also after someone else edits around it',async({page:p})=>{
+  await load(p,table(['a','b','c'],['d','e','f'],['g','h','i']))
+  await p.reload()
+  const cells=p.locator('.doc td')
+  await cells.nth(4).click()
+  await p.keyboard.press('End')
+  await p.keyboard.type('!')
+  await paste(p,{'text/plain':'X\tY'})
+  await expect(cells).toHaveText(['a','b','c','d','X','Y','g','h','i'])
+  await p.evaluate(()=>Store.flushAll())
+  await far(p,[['>a<','>a far<'],['>i<','>i far<']])
+  await expect(cells).toHaveText(['a far','b','c','d','X','Y','g','h','i far'])
+  await p.keyboard.press('Control+z')
+  await expect(cells).toHaveText(['a far','b','c','d','e!','f','g','h','i far'])
+  await p.keyboard.press('Control+y')
+  await expect(cells).toHaveText(['a far','b','c','d','X','Y','g','h','i far'])
+})
+test('a cell is split into columns or rows by right click and the delete button comes last',async({page:p})=>{
+  await load(p,table(['a','b'],['c','d']))
+  await p.reload()
+  const doc=p.locator('.doc'), cells=doc.locator('td'), bar=p.locator('.tableBar')
+  await cells.last().click()
+  const pick=async(cell,title)=>{ await cell.click({button:'right'}); await p.locator('.menu:popover-open').getByTitle(title).click(); await expect(p.locator('.menu:popover-open')).toHaveCount(0) }
+  const before=await html(p), width=(await cells.first().boundingBox()).width
+  await pick(cells.first(),'Split into columns')
+  await expect(cells).toHaveText(['a','','b','c','d'])
+  expect(Math.abs((await cells.first().boundingBox()).width-width/2)).toBeLessThan(6)
+  expect(Math.abs((await cells.nth(3).boundingBox()).width-width)).toBeLessThan(6)
+  await expect(bar).toHaveCount(0)
+  await cells.first().click()
+  await p.keyboard.down('Shift')
+  await cells.nth(1).click()
+  await p.keyboard.up('Shift')
+  await pick(cells.nth(1),'Split into rows')
+  await expect(cells).toHaveText(['a','','b','','','c','d'])
+  await expect(cells.nth(2)).toHaveAttribute('rowspan','2')
+  await expect(cells.nth(5)).toHaveAttribute('colspan','2')
+  await p.keyboard.press('Control+z')
+  await p.keyboard.press('Control+z')
+  expect(await html(p)).toBe(before)
+  for (const [axis,name] of [['row','Delete row'],['col','Delete column']]) {
+    await doc.locator('.track.'+axis).first().click()
+    await expect(bar.locator('button').last()).toHaveAttribute('title',name)
+  }
+})
 test.describe('tables on a phone',()=>{
   test.use({viewport:{width:390,height:422},isMobile:true,hasTouch:true})
   test('a swipe beside a row border scrolls, the handle resizes and words stay whole',async({page:p,context})=>{

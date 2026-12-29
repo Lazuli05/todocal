@@ -575,11 +575,11 @@ test('formatting shows only while text is being edited',async({page:p})=>{
   await expect(format).toBeHidden()
   await expect(undo).toBeHidden()
 })
-test('renaming updates the tab title and the title button',async({page:p})=>{
+test('renaming updates the title button and leaves the tab title alone',async({page:p})=>{
   await p.keyboard.press('F2')
   await p.keyboard.type('Plans')
   await p.keyboard.press('Enter')
-  await expect(p).toHaveTitle('Plans · Todocal')
+  await expect(p).toHaveTitle('Todocal')
   await expect(p.locator('.title')).toHaveAttribute('aria-label','Page menu: Plans')
 })
 test('a quick task gives the caret back to the text it came from',async({page:p})=>{
@@ -637,7 +637,7 @@ test('a page is exported as a PDF with collapsed sections left out, finished tas
   await p.emulateMedia({media:'screen'})
   await p.evaluate(()=>dispatchEvent(new Event('afterprint')))
   await expect(p.locator('.print')).toHaveCount(0)
-  expect(await p.title()).toBe('Notes · Todocal')
+  expect(await p.title()).toBe('Todocal')
 })
 test('a page is exported as Markdown',async({page:p})=>{
   await p.keyboard.type('# Plan')

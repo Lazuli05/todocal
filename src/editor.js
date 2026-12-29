@@ -5,6 +5,7 @@ import { TableKit } from '@tiptap/extension-table'
 import TextAlign from '@tiptap/extension-text-align'
 import { Color, TextStyle } from '@tiptap/extension-text-style'
 import { Plugin, TextSelection, NodeSelection } from '@tiptap/pm/state'
+import { closeHistory } from '@tiptap/pm/history'
 import { DOMParser as Reader, Fragment, Slice } from '@tiptap/pm/model'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
 import { Bold, Italic, Underline, Strikethrough, List, ListOrdered, ListChecks, AlignCenter, AlignLeft, AlignRight, ImagePlus, Table2, AtSign, RemoveFormatting, Minus, Plus, ChevronRight, Heading1, Heading2, Heading3, Palette, Undo2, Redo2, Ellipsis } from 'lucide'
@@ -137,7 +138,12 @@ const Controls=Extension.create({
   ],
   addProseMirrorPlugins() {
     const {schema}=this.editor, {hint}=this.options
-    return [new Plugin({props:{
+    return [new Plugin({appendTransaction(trs,old,{doc,tr,selection:{$from}}) {
+      const was=old.selection.$from
+      if (!trs.some(t=>t.docChanged)||trs.some(t=>t.getMeta('preventUpdate'))||$from.depth!==1||was.depth!==1||was.parent.type.name!=='heading'||was.before()!==$from.before()) return
+      const fold=units(doc).find(u=>u.from<$from.before()&&u.to>$from.pos)
+      if (fold) return tr.setNodeAttribute(fold.from,'closed',false)
+    },props:{
       decorations:s=>decorate(s.doc,hint),
       clipboardTextSerializer:(slice,view)=>sheet(slice,view)||copied(slice),
       clipboardTextParser(text,$at,plain) {
@@ -146,6 +152,7 @@ const Controls=Extension.create({
       },
       transformPastedHTML:tidy,
       handlePaste(view,e) {
+        view.dispatch(closeHistory(view.state.tr))
         const {selection:{$from,$to,empty},schema,tr}=view.state, url=e.clipboardData.getData('text/plain').trim(), name=$from.parent.textBetween($from.parentOffset,$to.parentOffset)
         if (!empty&&$from.sameParent($to)&&!$from.parent.type.spec.code&&/^https?:\/\/\S+$/.test(url)&&name.trim()&&!web(name)) {
           view.dispatch(tr.replaceSelectionWith(schema.nodes.reference.create({kind:'url',url,name}),false))
@@ -219,6 +226,13 @@ const Controls=Extension.create({
       },
       Enter:()=>{
         if (ed.isActive('codeBlock')) return false
+        const {state:{tr,doc,schema,selection:{$from,empty}}}=ed, head=$from.parent
+        if (empty&&$from.depth===1&&head.attrs.closed&&$from.parentOffset===head.content.size) {
+          const {to}=units(doc).find(u=>u.from===$from.before())
+          tr.insert(to,schema.nodes.heading.create({level:head.attrs.level}))
+          ed.view.dispatch(tr.setSelection(TextSelection.create(tr.doc,to+1)).setStoredMarks([]).scrollIntoView())
+          return true
+        }
         if (ed.isActive('heading',{closed:true})) ed.commands.updateAttributes('heading',{closed:false})
         queueMicrotask(()=>{
           if (ed.isDestroyed) return

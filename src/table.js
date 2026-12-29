@@ -1,11 +1,12 @@
 import { InputRule } from '@tiptap/core'
 import { Table, TableView } from '@tiptap/extension-table'
 import { BubbleMenu } from '@tiptap/extension-bubble-menu'
+import { Fragment } from '@tiptap/pm/model'
 import { Plugin, TextSelection } from '@tiptap/pm/state'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
 import { closeHistory } from '@tiptap/pm/history'
 import { CellSelection, TableMap, addColumn, addRow, moveTableColumn, moveTableRow, selectedRect } from '@tiptap/pm/tables'
-import { BetweenHorizontalStart, BetweenHorizontalEnd, BetweenVerticalStart, BetweenVerticalEnd, Heading, TextAlignCenter, TableCellsMerge, Trash2, Grid2x2X } from 'lucide'
+import { BetweenHorizontalStart, BetweenHorizontalEnd, BetweenVerticalStart, BetweenVerticalEnd, Columns2, Rows2, Heading, TextAlignCenter, TableCellsMerge, Trash2, Grid2x2X } from 'lucide'
 import { el, button, drag, toolbox } from './ui'
 
 const least=42
@@ -35,6 +36,64 @@ function insert(ed,axis,start,at,count=1) {
   if (axis==='col'&&widthsOf(ed.state.doc.nodeAt(start-1)).every(Boolean)) for (const {pos,attrs} of cellsOf(tr.doc.nodeAt(start-1)))
     tr.setNodeAttribute(start+pos,'colwidth',(attrs.colwidth||Array(attrs.colspan).fill(0)).map(w=>w||120))
   ed.view.dispatch(closeHistory(tr))
+}
+function subdivide(ed,axis) {
+  const {state,view}=ed, rect=selectedRect(state), {table,tableStart:start,map}=rect, col=axis==='col'
+  const [from,to]=col?['left','right']:['top','bottom'], picked=new Set(map.cellsInRect(rect)), cells=cellsOf(table)
+  const twice=new Set(cells.filter(c=>picked.has(c.pos)&&c[to]-c[from]===1).map(c=>c[from]))
+  const at=i=>i+[...twice].filter(n=>n<i).length
+  const old=widthsOf(table), widths=[], wide=[]
+  if (col) for (const c of cells) if (c.right-c.left===1) wide[c.left]??=view.nodeDOM(start+c.pos)?.offsetWidth
+  old.forEach((w,i)=>widths.push(...col&&twice.has(i)?Array(2).fill(Math.max(least,Math.round((w||wide[i]||120)/2))):[w]))
+  const {paragraph}=state.schema.nodes, rows=Array.from({length:map.height+(col?0:twice.size)},()=>[]), parts=[]
+  for (const c of cells) {
+    const box={left:c.left,right:c.right,top:c.top,bottom:c.bottom}, node=table.nodeAt(c.pos)
+    box[from]=at(c[from])
+    box[to]=at(c[to])
+    const put=(box,content,height)=>{
+      const part={box,chosen:picked.has(c.pos),node:node.type.create({...node.attrs,height,colspan:box.right-box.left,rowspan:box.bottom-box.top,colwidth:spanned(widths,box)},content,node.marks)}
+      rows[box.top].push(part)
+      parts.push(part)
+    }
+    if (!picked.has(c.pos)) { put(box,node.content,node.attrs.height); continue }
+    const mid=c[to]-c[from]===1?box[from]+1:at(c[from]+((c[to]-c[from])>>1)), height=node.attrs.height&&!col?Math.max(24,Math.round(node.attrs.height/2)):node.attrs.height
+    put({...box,[to]:mid},node.content,height)
+    put({...box,[from]:mid},paragraph.create(),height)
+  }
+  const next=table.copy(Fragment.from(rows.map(row=>state.schema.nodes.tableRow.create(null,row.sort((a,b)=>a.box.left-b.box.left).map(p=>p.node)))))
+  const {tr}=state, grid=TableMap.get(next), chosen=parts.filter(p=>p.chosen).map(p=>p.box)
+  tr.replaceWith(start,start+table.content.size,next.content)
+  const cell=(row,column)=>tr.doc.resolve(start+grid.map[row*grid.width+column])
+  const first=cell(Math.min(...chosen.map(b=>b.top)),Math.min(...chosen.map(b=>b.left)))
+  if (!(state.selection instanceof CellSelection)) tr.setSelection(TextSelection.near(tr.doc.resolve(first.pos+1)))
+  else tr.setSelection(new CellSelection(first,cell(Math.max(...chosen.map(b=>b.bottom))-1,Math.max(...chosen.map(b=>b.right))-1)))
+  view.dispatch(closeHistory(tr))
+  view.focus()
+}
+const coarse=matchMedia('(pointer:coarse)')
+const splits=[[Columns2,'Split into columns','col'],[Rows2,'Split into rows','row']]
+function cellMenu(ed,e) {
+  const {view}=ed, cell=e.target.closest?.('td,th')
+  if (!cell||!view.dom.contains(cell)||e.pointerType==='touch') return false
+  const {selection,doc}=ed.state
+  if (selection instanceof TextSelection&&!selection.empty&&cell.contains(view.domAtPos(selection.from).node)) return false
+  e.preventDefault()
+  if (!cell.matches('.selectedCell')&&active(ed)!==cell||selection instanceof CellSelection&&!cell.matches('.selectedCell')) view.dispatch(ed.state.tr.setSelection(TextSelection.near(doc.resolve(view.posAtDOM(cell,0)))))
+  const open=()=>{
+    if (ed.isDestroyed) return
+    const box=el(document.body,'div','menu')
+    box.popover='auto'
+    box.onmousedown=e=>e.preventDefault()
+    box.addEventListener('toggle',e=>e.newState==='closed'&&box.remove())
+    const act=(icon,title,run)=>button(box,icon,title,()=>{ box.hidePopover(); run() }).append(el(null,'span','',title))
+    for (const [icon,title,axis] of splits) act(icon,title,()=>subdivide(ed,axis))
+    if (ed.can().mergeCells()) act(TableCellsMerge,'Merge cells',()=>ed.chain().focus().mergeCells().run())
+    box.showPopover()
+    box.style.left=clamp(e.clientX,8,innerWidth-box.offsetWidth-8)+'px'
+    box.style.top=clamp(e.clientY,8,innerHeight-box.offsetHeight-8)+'px'
+  }
+  e.buttons?addEventListener('pointerup',()=>setTimeout(open),{once:true}):open()
+  return true
 }
 class Grid extends TableView {
   constructor(node,ed,getPos) {
@@ -263,7 +322,10 @@ export const DataTable=Table.extend({
         if (cell&&cell!==was&&keyed) show(cell)
         was=cell
       }}
-    },props:{handlePaste:pasteSheet,decorations:({doc,selection:{$from}})=>{
+    },props:{handlePaste:pasteSheet,handleDOMEvents:{
+      mousedown:(view,e)=>{ if (e.button===2&&e.target.closest?.('.selectedCell')) { e.preventDefault(); return true } return false },
+      contextmenu:(view,e)=>cellMenu(ed,e)
+    },decorations:({doc,selection:{$from}})=>{
       const d=inside($from)
       return d&&DecorationSet.create(doc,[Decoration.node($from.before(d),$from.after(d),{class:'on'})])
     }}})]
@@ -301,7 +363,6 @@ export function tableMenu() {
     if (axis) {
       button(bar,col?BetweenVerticalStart:BetweenHorizontalStart,col?'Insert left':'Insert above',add(false))
       button(bar,col?BetweenVerticalEnd:BetweenHorizontalEnd,col?'Insert right':'Insert below',add(true))
-      button(bar,Trash2,'Delete '+name,()=>remove(ed,axis),'danger')
     }
     button(bar,Heading,'Header',()=>ed.commands.toggleHeaderCell())
     for (const [title,color] of Object.entries(fills)) button(bar,'',title,()=>ed.commands.setCellAttribute('background',color),'swatch').style.color=color?color.replace(/[^,]+\)$/,'1)'):'transparent'
@@ -310,7 +371,9 @@ export function tableMenu() {
       ed.commands.setTextAlign(sides[(Math.max(0,now)+1)%3])
     })
     if (ed.can().mergeOrSplit()) button(bar,TableCellsMerge,'Merge or split',()=>ed.commands.mergeOrSplit())
+    if (coarse.matches) for (const [icon,title,axis] of splits) button(bar,icon,title,()=>subdivide(ed,axis))
     button(bar,Grid2x2X,'Delete table',()=>removeTable(ed),'danger')
+    if (axis) button(bar,Trash2,'Delete '+name,()=>remove(ed,axis),'danger')
   }
   let current
   return BubbleMenu.extend({name:'tableMenu'}).configure({

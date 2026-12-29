@@ -131,7 +131,6 @@ function press(m,e) {
 }
 export function heading() {
   name.textContent=configuring?'Settings':page.name
-  document.title=name.textContent+' · Todocal'
   title.title=title.ariaLabel=configuring?'Back to '+page.name:(mobile.matches?'Pages: ':'Page menu: ')+page.name
   title.classList.toggle('back',!!configuring)
   title.replaceChildren(icon(configuring?ArrowLeft:Menu),name)

@@ -3,7 +3,8 @@ import { pages, page, openPage } from './app'
 import { openDate } from './calendar'
 import { legacy } from './editor'
 import { Selection, TextSelection } from '@tiptap/pm/state'
-import { DOMParser } from '@tiptap/pm/model'
+import { DOMParser, Fragment, Slice } from '@tiptap/pm/model'
+import { ReplaceStep } from '@tiptap/pm/transform'
 import { $, json, el, template, button, field, flash } from './ui'
 import { starts } from './suggest'
 
@@ -155,18 +156,56 @@ function index() {
   return out
 }
 
+function changes(a,b,at=0,out=[]) {
+  if (a.inlineContent||b.inlineContent) {
+    const from=a.content.findDiffStart(b.content)
+    if (from==null) return out
+    const end=a.content.findDiffEnd(b.content), extra=Math.max(0,from-Math.min(end.a,end.b))
+    out.push({from:at+from,to:at+end.a+extra,slice:b.slice(from,end.b+extra)})
+    return out
+  }
+  const old=a.children, now=b.children
+  let s=0, m=old.length, n=now.length, pos=at
+  for (;s<m&&s<n&&old[s].eq(now[s]);s++) pos+=old[s].nodeSize
+  while (m>s&&n>s&&old[m-1].eq(now[n-1])) { m--; n-- }
+  const free=[...now.slice(s,n)], pairs=[]
+  let last=0
+  for (let i=s;i<m;i++) {
+    const j=free.findIndex((node,k)=>k>=last&&node.eq(old[i]))
+    if (j>=0) { pairs.push([i,s+j]); last=j+1 }
+  }
+  pairs.push([m,n])
+  let i=s, j=s
+  for (const [x,y] of pairs) {
+    if (x-i===y-j) for (;i<x;i++,j++) {
+      const from=old[i], to=now[j]
+      if (from.type===to.type&&!from.isLeaf) {
+        if (!from.sameMarkup(to)) out.push({from:pos,attrs:to.attrs,marks:to.marks})
+        changes(from,to,pos+1,out)
+      } else out.push({from:pos,to:pos+from.nodeSize,slice:new Slice(Fragment.from(to),0,0)})
+      pos+=from.nodeSize
+    } else {
+      const from=pos
+      for (;i<x;i++) pos+=old[i].nodeSize
+      out.push({from,to:pos,slice:new Slice(Fragment.from(now.slice(j,y)),0,0)})
+    }
+    if (x<m) pos+=old[x].nodeSize
+    i=x+1
+    j=y+1
+  }
+  return out
+}
 function patch(ed,root,quiet) {
   const {doc,schema,tr}=ed.state, next=DOMParser.fromSchema(schema).parse(root,{preserveWhitespace:'full'})
-  const from=doc.content.findDiffStart(next.content), end=doc.content.findDiffEnd(next.content)
-  if (from===null) return
-  const extra=Math.max(0,from-Math.min(end.a,end.b)), to=end.a+extra, {selection}=tr
-  tr.replace(from,to,next.slice(from,end.b+extra))
+  const list=changes(doc,next), {selection}=tr
+  if (!list.length) return
+  for (const {from,to,slice,attrs,marks} of list.reverse()) slice?tr.step(new ReplaceStep(from,to,slice)):tr.setNodeMarkup(from,null,attrs,marks)
   const seat=$p=>{
     let at
-    if ($p.pos>=from&&$p.pos<=to) tr.doc.descendants((node,pos)=>{ if (at==null&&node.isTextblock&&node.eq($p.parent)) at=pos+1+$p.parentOffset })
+    if (list.some(c=>c.slice&&$p.pos>=c.from&&$p.pos<=c.to)) tr.doc.descendants((node,pos)=>{ if (at==null&&node.isTextblock&&node.eq($p.parent)) at=pos+1+$p.parentOffset })
     return tr.doc.resolve(at??tr.mapping.map($p.pos,quiet?-1:1))
   }
-  if (tr.doc.content.size===doc.content.size) tr.setSelection(Selection.fromJSON(tr.doc,selection.toJSON()))
+  if (tr.doc.content.size===doc.content.size&&list.length<2) tr.setSelection(Selection.fromJSON(tr.doc,selection.toJSON()))
   else if (selection instanceof TextSelection) tr.setSelection(TextSelection.between(seat(selection.$anchor),seat(selection.$head)))
   if (quiet) tr.setMeta('addToHistory',false).setMeta('preventUpdate',true)
   ed.view.dispatch(tr)
