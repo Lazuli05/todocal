@@ -223,6 +223,104 @@ test('a cell is split into columns or rows by right click and the delete button 
     await expect(bar.locator('button').last()).toHaveAttribute('title',name)
   }
 })
+test('inserting at either end of a split row keeps the surrounding cell intact',async({page:p})=>{
+  await load(p,'<table><tbody><tr><th>Idea</th><th colspan="2">Script</th></tr>'+
+    '<tr><td rowspan="2">Map</td><td>A</td><td>B</td></tr><tr><td>C</td><td>D</td></tr></tbody></table>')
+  await p.reload()
+  const doc=p.locator('.doc'), rows=doc.locator('tr'), idea=doc.locator('td').filter({hasText:'Map'})
+  await doc.locator('td').last().click()
+  const before=await html(p)
+  for (const [cell,side,index] of [['C','below',3],['B','above',1]]) {
+    await doc.getByText(cell,{exact:true}).click({button:'right'})
+    await p.locator('.menu:popover-open').getByTitle('Insert row '+side).click()
+    await expect(rows.nth(index).locator('td')).toHaveText(side==='above'?['Map','','']:['',''])
+    await expect(idea).toHaveAttribute('rowspan','3')
+    await p.keyboard.press('Control+z')
+    expect(await html(p)).toBe(before)
+  }
+})
+test('inserting columns inside a split keeps the header and row spans intact',async({page:p})=>{
+  await load(p,'<table><tbody><tr><th>Idea</th><th colspan="2">Script</th></tr>'+
+    '<tr><td rowspan="2">Map</td><td>A</td><td>B</td></tr><tr><td>C</td><td>D</td></tr></tbody></table>')
+  await p.reload()
+  const doc=p.locator('.doc'), cells=doc.locator('td'), headers=doc.locator('th')
+  await cells.last().click()
+  const before=await html(p)
+  for (const [cell,side,expected] of [
+    ['C','left',['Map','','A','B','','C','D']],
+    ['A','right',['Map','A','','B','C','','D']],
+    ['D','right',['Map','A','B','','C','D','']]
+  ]) {
+    await doc.getByText(cell,{exact:true}).click({button:'right'})
+    await p.locator('.menu:popover-open').getByTitle('Insert column '+side).click()
+    await expect(headers).toHaveText(['Idea','Script'])
+    await expect(headers.last()).toHaveAttribute('colspan','3')
+    await expect(cells).toHaveText(expected)
+    await expect(cells.first()).toHaveAttribute('rowspan','2')
+    await p.keyboard.press('Control+z')
+    expect(await html(p)).toBe(before)
+  }
+})
+for (const axis of ['row','column']) test('deleting a split '+axis+' preserves the independent cells beyond a merge',async({page:p})=>{
+  const row=axis==='row', span=row?'rowspan':'colspan'
+  await load(p,'<table><tbody>'+(row?
+    '<tr><td>X</td><td rowspan="2">Divider</td><td>A</td><td>B</td></tr><tr><td>Y</td><td>C</td><td>D</td></tr>':
+    '<tr><td>X</td><td>Y</td></tr><tr><td colspan="2">Divider</td></tr><tr><td>A</td><td>B</td></tr><tr><td>C</td><td>D</td></tr>')+
+    '</tbody></table>')
+  await p.reload()
+  const doc=p.locator('.doc'), cells=doc.locator('td')
+  await cells.last().click()
+  const before=await html(p)
+  for (const target of ['A','D']) {
+    await doc.getByText(target,{exact:true}).click({button:'right'})
+    await p.locator('.menu:popover-open').getByTitle('Delete '+axis,{exact:true}).click()
+    const kept=target==='A'?(row?'CD':'BD'):(row?'AB':'AC')
+    await expect(cells).toHaveText(row?['X','Divider',...kept,'Y']:['X','Y','Divider',...kept])
+    await expect(doc.locator('td['+span+'="2"]')).toHaveText(['Divider',...kept])
+    await p.keyboard.press('Control+z')
+    expect(await html(p)).toBe(before)
+  }
+})
+test('a merged sibling can fill a deleted split row without affecting another group',async({page:p})=>{
+  await load(p,'<table><tbody><tr><td>X</td><td rowspan="2">Divider</td><td colspan="2">Script</td></tr>'+
+    '<tr><td>Y</td><td>A</td><td>B</td></tr></tbody></table>')
+  await p.reload()
+  const cells=p.locator('.doc td')
+  await cells.last().click({button:'right'})
+  await p.locator('.menu:popover-open').getByTitle('Delete row',{exact:true}).click()
+  await expect(cells).toHaveText(['X','Divider','Script','Y'])
+  await expect(cells.nth(2)).toHaveAttribute('rowspan','2')
+  await expect(cells.nth(2)).toHaveAttribute('colspan','2')
+  await p.keyboard.press('Control+z')
+  await expect(cells).toHaveText(['X','Divider','Script','Y','A','B'])
+})
+test('deleting a subcell expands its sibling and undo restores both',async({page:p})=>{
+  await load(p,'<table><tbody><tr><td rowspan="2">Idea</td><td>A</td><td>B</td></tr>'+
+    '<tr><td>C</td><td>D</td></tr></tbody></table>')
+  await p.reload()
+  const cells=p.locator('.doc td')
+  await cells.last().click()
+  const before=await html(p)
+  for (const i of [3,4]) {
+    await cells.nth(i).click({button:'right'})
+    await p.locator('.menu:popover-open').getByTitle('Delete cell').click()
+    await expect(cells).toHaveText(['Idea','A','B',i===3?'D':'C'])
+    await expect(cells.last()).toHaveAttribute('colspan','2')
+    await p.keyboard.press('Control+z')
+    expect(await html(p)).toBe(before)
+  }
+})
+test('deleting the lower half of a vertical split removes the empty row',async({page:p})=>{
+  await load(p,'<table><tbody><tr><td rowspan="2">Idea</td><td>A</td></tr><tr><td>B</td></tr></tbody></table>')
+  await p.reload()
+  const cells=p.locator('.doc td')
+  await cells.last().click({button:'right'})
+  await p.locator('.menu:popover-open').getByTitle('Delete cell').click()
+  await expect(cells).toHaveText(['Idea','A'])
+  await expect(p.locator('.doc tr')).toHaveCount(1)
+  await p.keyboard.press('Control+z')
+  await expect(cells).toHaveText(['Idea','A','B'])
+})
 test('the right click menu offers what fits the cell, row, column or table',async({page:p})=>{
   await load(p,table(['a','b','c'],['d','e','f'],['g','h','i']))
   await p.reload()
@@ -241,7 +339,7 @@ test('the right click menu offers what fits the cell, row, column or table',asyn
     ['Delete column',[...'acdfgi']]
   ]) {
     await cells.nth(4).click({button:'right'})
-    expect(await edits()).toEqual([...row,...col,'Delete row','Delete column'])
+    expect(await edits()).toEqual([...row,...col,'Delete cell','Delete row','Delete column'])
     await pick(title)
     await expect(cells).toHaveText(left)
     await undone()

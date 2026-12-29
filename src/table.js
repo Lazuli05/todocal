@@ -79,10 +79,74 @@ const nameOf=axis=>axis==='col'?'column':'row'
 const countOf=(rect,axis)=>axis==='col'?rect.right-rect.left:rect.bottom-rect.top
 const spansAll=(rect,axis)=>countOf(rect,axis)===rect.map[axis==='col'?'width':'height']
 function insertAt(ed,axis,side) {
-  const rect=selectedRect(ed.state)
-  insert(ed,axis,rect.tableStart,rect[side])
+  const rect=selectedRect(ed.state), {table,tableStart:start,map}=rect, at=rect[side]
+  if (whole(ed.state.selection,axis)) return insert(ed,axis,start,at)
+  const col=axis==='col', [from,to]=col?['left','right']:['top','bottom']
+  const index=side===to?at-1:at
+  const cells=cellsOf(table).filter(c=>c[from]<=index&&index<c[to])
+  // At the outer edge of a subdivision, its enclosing cells end here too.
+  const enclosing=c=>c[from]<=rect[from]&&c[to]>=rect[to]&&(c[from]<rect[from]||c[to]>rect[to])
+  if (!cells.some(enclosing)) return insert(ed,axis,start,at)
+  const extend=c=>enclosing(c)||c[from]<at&&at<c[to]
+  const {tr}=ed.state
+  if (col) {
+    const widths=widthsOf(table), width=widths.every(Boolean)?120:0
+    widths.splice(at,0,width)
+    // Work from the bottom up so inserts leave earlier positions unchanged.
+    for (const c of cells.reverse()) {
+      if (extend(c)) {
+        const colwidth=spanned(widths,{left:c.left,right:c.right+1})
+        tr.setNodeMarkup(start+c.pos,null,{...c.attrs,colspan:c.attrs.colspan+1,colwidth})
+      } else {
+        const blank=table.nodeAt(c.pos).type.createAndFill({rowspan:c.attrs.rowspan,colwidth:width?[width]:null})
+        tr.insert(start+map.positionAt(c.top,at,table),blank)
+      }
+    }
+  } else {
+    const blanks=[]
+    let pos=start
+    for (let i=0;i<at;i++) pos+=table.child(i).nodeSize
+    for (const c of cells.sort((a,b)=>a.left-b.left)) {
+      const {rowspan,colspan,colwidth}=c.attrs
+      if (extend(c)) {
+        tr.setNodeAttribute(start+c.pos,'rowspan',rowspan+1)
+        // Inserting above a cell that starts here moves its origin to the new row.
+        if (c.top===at) blanks.push(tr.doc.nodeAt(start+c.pos))
+      } else blanks.push(table.nodeAt(c.pos).type.createAndFill({colspan,colwidth}))
+    }
+    for (const c of cells.reverse()) if (enclosing(c)&&c.top===at)
+      tr.delete(start+c.pos,start+c.pos+table.nodeAt(c.pos).nodeSize)
+    tr.insert(pos,ed.state.schema.nodes.tableRow.create(null,blanks))
+  }
+  ed.view.dispatch(closeHistory(tr))
 }
 const splits=[[Columns2,'Split into columns','col'],[Rows2,'Split into rows','row']]
+function cellDeletion(ed,rect) {
+  const {table,tableStart:start,map,left,right,top,bottom}=rect
+  const pos=map.map[top*map.width+left], cell=map.findCell(pos)
+  if (cell.right!==right||cell.bottom!==bottom||cell.left!==left||cell.top!==top) return
+  // Only a neighbor sharing the entire edge can fill the gap without splitting.
+  for (const [x,y,horizontal] of [[left-1,top,true],[right,top,true],[left,top-1,false],[left,bottom,false]]) {
+    if (x<0||x>=map.width||y<0||y>=map.height) continue
+    const other=map.map[y*map.width+x], box=map.findCell(other)
+    if (horizontal ? box.top!==top||box.bottom!==bottom : box.left!==left||box.right!==right) continue
+    // Collapse a redundant row when every other cell already spans both rows.
+    if (!horizontal&&bottom-top===1&&map.map.slice(top*map.width,bottom*map.width)
+      .every((p,i)=>p===pos||p===map.map[y*map.width+i])) return ()=>remove(ed,'row')
+    return ()=>{
+      const {tr}=ed.state, neighbor=table.nodeAt(other)
+      const bounds={left:Math.min(left,box.left),right:Math.max(right,box.right)}
+      const attrs={...neighbor.attrs,colspan:bounds.right-bounds.left,
+        rowspan:Math.max(bottom,box.bottom)-Math.min(top,box.top),colwidth:spanned(widthsOf(table),bounds)}
+      const first=Math.min(pos,other), last=Math.max(pos,other)
+      tr.delete(start+last,start+last+table.nodeAt(last).nodeSize)
+      tr.replaceWith(start+first,start+first+table.nodeAt(first).nodeSize,neighbor.type.create(attrs,neighbor.content,neighbor.marks))
+      tr.setSelection(TextSelection.near(tr.doc.resolve(start+first+1)))
+      ed.view.dispatch(closeHistory(tr))
+      ed.view.focus()
+    }
+  }
+}
 function cellMenu(ed,e) {
   const {view}=ed, cell=e.target.closest?.('td,th')
   if (!cell||!view.dom.contains(cell)||e.pointerType==='touch') return false
@@ -111,6 +175,8 @@ function openMenu(ed,e) {
     for (const [icon,title,axis] of splits) act(icon,title,()=>subdivide(ed,axis))
     if (ed.can().mergeCells()) act(TableCellsMerge,'Merge cells',()=>ed.chain().focus().mergeCells().run())
     el(box,'hr')
+    const deleteCell=!picked.length&&cellDeletion(ed,rect)
+    if (deleteCell) act(Trash2,'Delete cell',deleteCell).classList.add('danger')
     for (const axis of axes) if (!spansAll(rect,axis)) {
       const count=countOf(rect,axis)
       act(Trash2,'Delete '+(count>1?count+' '+nameOf(axis)+'s':nameOf(axis)),()=>remove(ed,axis)).classList.add('danger')
@@ -324,8 +390,57 @@ function removeTable(ed) {
   })
   return ed.chain().focus().deleteTable().run()
 }
+function removeSubdivision(ed,rect,axis) {
+  const {table,tableStart:start,map}=rect, col=axis==='col'
+  const [from,to,low,high]=col?['left','right','top','bottom']:['top','bottom','left','right']
+  const cells=cellsOf(table), band=cells.filter(c=>c[from]<rect[to]&&c[to]>rect[from])
+  // A cell crossing the deletion boundary separates independently split groups.
+  let lo=0, hi=col?map.height:map.width
+  const crosses=c=>c[from]<rect[from]||c[to]>rect[to]
+  for (const c of band) if (crosses(c)) {
+    if (c[high]<=rect[low]) lo=Math.max(lo,c[high])
+    if (c[low]>=rect[high]) hi=Math.min(hi,c[low])
+  }
+  const inside=c=>lo<=c[low]&&c[high]<=hi
+  // The native command already shrinks spans correctly if nothing else would be lost.
+  if (!band.some(c=>!inside(c)&&!crosses(c))) return false
+  const removed=new Set(band.filter(c=>inside(c)&&!crosses(c)))
+  const widths=widthsOf(table), rows=Array.from({length:map.height},()=>[])
+  // Extend the adjacent strip into the gap. Its own splits may differ from the deleted ones.
+  const adjacent=cells.filter(c=>inside(c)&&(c[to]===rect[from]||c[from]===rect[to]))
+  // Find a complete cover before editing so an irregular merge cannot leave holes.
+  const next=new Map()
+  for (const c of adjacent.sort((a,b)=>b[low]-a[low]))
+    if (c[high]===hi||next.has(c[high])) next.set(c[low],c)
+  const expanded=new Set()
+  for (let c=next.get(lo);c;c=next.get(c[high])) expanded.add(c)
+  if (!expanded.size||band.some(c=>inside(c)&&crosses(c))) {
+    toast('Split the neighboring merged cells before deleting this '+nameOf(axis))
+    return true
+  }
+  for (const c of cells) {
+    if (removed.has(c)) continue
+    let node=table.nodeAt(c.pos), box=c
+    if (expanded.has(c)) {
+      box={...c,[from]:Math.min(rect[from],c[from]),[to]:Math.max(rect[to],c[to])}
+      const attrs={...node.attrs,rowspan:box.bottom-box.top,colspan:box.right-box.left,colwidth:spanned(widths,box)}
+      node=node.type.create(attrs,node.content,node.marks)
+    }
+    rows[box.top].push({left:box.left,node})
+  }
+  const content=Fragment.from(rows.map((row,i)=>table.child(i).copy(Fragment.from(row.sort((a,b)=>a.left-b.left).map(c=>c.node)))))
+  const {tr}=ed.state
+  tr.replaceWith(start,start+table.content.size,content)
+  const grid=TableMap.get(tr.doc.nodeAt(start-1))
+  tr.setSelection(TextSelection.near(tr.doc.resolve(start+grid.map[rect.top*grid.width+rect.left]+1)))
+  ed.view.dispatch(closeHistory(tr))
+  ed.view.focus()
+  return true
+}
 function remove(ed,axis) {
-  if (spansAll(selectedRect(ed.state),axis)) return removeTable(ed)
+  const rect=selectedRect(ed.state)
+  if (spansAll(rect,axis)) return removeTable(ed)
+  if (!whole(ed.state.selection,axis)&&removeSubdivision(ed,rect,axis)) return true
   return ed.chain().focus()[axis==='col'?'deleteColumn':'deleteRow']().run()
 }
 const quote=text=>/[\t\n"]/.test(text)?'"'+text.replaceAll('"','""')+'"':text
