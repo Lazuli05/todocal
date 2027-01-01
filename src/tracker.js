@@ -1,7 +1,7 @@
 import { ChevronLeft, ChevronRight } from 'lucide'
 import { $, el, button, field, rename, sortable } from './ui'
 
-const done=({log},iso)=>log?.[iso.slice(0,7)]?.split(',')[iso.slice(8)-1]>0
+export const done=({log},iso)=>log?.[iso.slice(0,7)]?.split(',')[iso.slice(8)-1]>0
 function toggle(habit,iso) {
   const month=iso.slice(0,7), days=habit.log?.[month]?.split(',')||[]
   days[iso.slice(8)-1]=done(habit,iso)?'':1

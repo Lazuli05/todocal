@@ -19,7 +19,7 @@ function tell(key) {
 }
 addEventListener('storage',e=>e.key?.startsWith('fb:')&&tell(e.key))
 window.fbResolve({uid:'test',api:{
-  doc:(a,b,c,coll,id)=>typeof b==='string'?{coll:c==='test'?coll:c+'/'+coll,id}:{coll:a.coll,id:crypto.randomUUID().replaceAll('-','')},
+  doc:(a,b,c,coll,id)=>b==='feeds'?{coll:b,id:c}:typeof b==='string'?{coll:c==='test'?coll:c+'/'+coll,id}:{coll:a.coll,id:crypto.randomUUID().replaceAll('-','')},
   collection:(db,user,uid,coll)=>({coll}),
   serverTimestamp:()=>0,
   getDocs:async({coll})=>{

@@ -1,7 +1,8 @@
-import { Download, Upload, LogOut } from 'lucide'
+import { Download, Upload, LogOut, Unplug } from 'lucide'
 import { $, el, button, field, download, pickFiles, mobile, palette, swatches } from './ui'
 import { pages, views, save, render, configuring } from './app'
 import { addPage, sidebar, removal } from './sidebar'
+import { feed, disconnect, publish, shownPage, city, locate } from './display'
 
 const defaults={
   accent:'#639afb',scale:100,collapsed:'false',calendarZoom:0,spellcheck:'false',hideDone:'false',
@@ -91,6 +92,24 @@ export function settings(body) {
   note.role='status'
   button(data,Download,'Export backup',backup).append('Export')
   button(data,Upload,'Import backup',()=>pickFiles('.json,application/json',([f])=>f.text().then(restore).catch(()=>'That file is not a Todocal backup.').then(text=>{ if (text) note.textContent=text }))).append('Import')
+  const desk=row('Desk display',feed()?'Shows your tasks and habits':'Scan the code on a Todocal display to connect it')
+  if (feed()) {
+    const off=button(desk,Unplug,'Disconnect display',()=>{ disconnect(); off.remove(); extra.forEach(r=>r.parentNode.remove()); desk.parentNode.querySelector('small').textContent='Disconnected' })
+    off.append('Disconnect')
+    const extra=[row('Page on the display'),row('City for the weather','Used by the display only')], [shown,place]=extra
+    const choice=el(shown,'select')
+    choice.ariaLabel='Page on the display'
+    for (const p of pages) el(choice,'option','',p.name).value=p.id
+    choice.value=shownPage().id
+    choice.onchange=()=>{ Store.setPref('feedPage',choice.value); publish() }
+    const town=field(place,'text',city()?.name,undefined,'City for the weather'), note=place.parentNode.querySelector('small')
+    town.onchange=async()=>{
+      const name=town.value.trim(), found=name&&await locate(name)
+      if (found) publish()
+      note.textContent=found?'Saved':name?"Couldn't find that city":'Used by the display only'
+      town.value=city()?.name||''
+    }
+  }
   button(row('Account'),LogOut,'Sign out',()=>{ removal(); signOutNow() }).append('Sign out')
   const keys=el(el(sheet,'section','wide'),'details')
   keys.open=!mobile.matches

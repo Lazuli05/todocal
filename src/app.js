@@ -6,6 +6,7 @@ import { calendar, quickTask } from './calendar'
 import { tracker } from './tracker'
 import { refresh, receive } from './dates'
 import { theme, pref, settings } from './settings'
+import { publish, connect } from './display'
 import { sidebar, rename, removal, unique, full, pageMenu } from './sidebar'
 
 export const views = {
@@ -352,8 +353,11 @@ Store.init().then(()=>{
   side.hidden=main.hidden=false
   render()
   const later=debounce(()=>{ refresh(); sidebar() },160)
+  connect()
+  publish()
   Store.onChange(ev=>{
     later()
+    publish()
     if (!ev.remote) return
     if (ev.type==='page') {
       if (ev.id!==page.id||configuring) return
@@ -397,6 +401,7 @@ Store.init().then(()=>{
   let day=keyFor(today())
   setInterval(()=>{
     refresh()
+    publish()
     const now=keyFor(today())
     if (day!==(day=now)) $('.tracker')?.sync()
     for (const n of document.querySelectorAll('article,.day')) n.classList.toggle('now',(n.dataset.iso||n.id.slice(4))===now)

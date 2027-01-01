@@ -4,9 +4,10 @@ const LEGACY_COLLS = ["kv2", "kv"];
 const BASE_VIEWS = ["Doc", "Calendar", "Whiteboard"];
 const VIEWS = [...BASE_VIEWS, "Tracker"];
 
-const joinLink = new URLSearchParams(location.search).get("share");
-if (joinLink) {
-  Local.set("join", joinLink);
+for (const [name, key] of [["share", "join"], ["display", "pair"]]) {
+  const link = new URLSearchParams(location.search).get(name);
+  if (!link) continue;
+  Local.set(key, link);
   history.replaceState(null, "", location.pathname);
 }
 

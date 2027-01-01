@@ -1,0 +1,11 @@
+menu "Todocal display"
+
+config TODOCAL_APP_URL
+    string "Address of the Todocal app"
+    default "https://todocal.ca"
+
+config TODOCAL_FEED_URL
+    string "Firestore address of the display feeds"
+    default "https://firestore.googleapis.com/v1/projects/todocal-20b2e/databases/(default)/documents/feeds"
+
+endmenu

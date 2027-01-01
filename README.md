@@ -29,6 +29,7 @@
 - **Calendar**: one calendar shared by all pages, zooming between Detail, Week and Month. A day shows its own notes and every line linked to it from documents and boards. Tasks are checked off or dragged to another day right there, and overdue ones wait in one line above today.
 - **Whiteboard**: an endless canvas of text cards, images you crop and caption in place, and arrows that stick to items.
 - **Tracker**: a row per habit, a dot per day. Click a day when it is done.
+- **Desk display**: a small reflective screen that shows today, a page of your choice, the month, your habits and the weather. See [Desk display](#desk-display).
 - **Offline first**: edits are kept in the browser and sync through Firestore when you are online. Themes, accent, fonts, spacing and calendar options are in Settings, with JSON backup export and import.
 
 ### Shortcuts
@@ -95,6 +96,29 @@ firebase deploy
 
 ---
 
+## Desk display
+
+`firmware/` is an ESP-IDF project for the [Waveshare ESP32-S3-RLCD-4.2](https://docs.waveshare.com/ESP32-S3-RLCD-4.2). With ESP-IDF 5.5 or newer:
+
+```powershell
+cd firmware
+idf.py build
+idf.py -p COM5 flash monitor
+```
+
+1. Scan the code on the screen to join the display's own Wi-Fi, then pick your network on the page that opens. It needs 2.4 GHz and a plain password, so eduroam does not work.
+2. Scan the second code, sign in to Todocal and press **Connect**.
+
+| Button | Action |
+|---|---|
+| `KEY` | Next view: Today, your page, Month, Habits |
+| `BOOT` | Next screen of a long list or page (1/3 in the corner); on the last one, back to the top and update |
+| `BOOT` held for 3 seconds | Change Wi-Fi |
+
+The app saves a copy of dated lines, habits and one page for the display in `feeds/{code}` whenever they change, and the display reads it every minute. Connecting another display replaces the first. **Settings → Desk display** disconnects it and deletes the copy, and picks which page it shows and the city for the weather. Collapsed sections of the page show only their heading, and very long pages are cut. Weather comes from [Open-Meteo](https://open-meteo.com) (CC BY 4.0); the first city is a guess from your time zone. To use your own Firebase project, set both addresses under `idf.py menuconfig` → Todocal display.
+
+---
+
 ## Project Layout
 
 | Path | Description |
@@ -111,6 +135,7 @@ firebase deploy
 | `src/calendar.js` | Detail, week and month calendar, quick task |
 | `src/board.js` | Whiteboard, with `camera.js` (pan and zoom), `snap.js` (guides), `shapes.js` (geometry), `photo.js` (crop, caption) and `clip.js` (clipboard) |
 | `src/tracker.js` | Habit tracker |
+| `src/display.js` | Connects a desk display and saves what it shows |
 | `src/history.js` | Undo and redo for Whiteboard |
 | `public/index.html` | Entry point, sign-in and Firebase setup |
 | `public/js/core.js` | Date helpers, local storage and messages |
@@ -118,6 +143,7 @@ firebase deploy
 | `public/js/store-firebase.js` | Saving, syncing, sharing and image storage |
 | `public/css/app.css` | All styles |
 | `firestore.rules` | Access and size limits for owners and members of shared pages |
+| `firmware/` | Desk display: `ui.c` (screens), `panel.c` (screen driver), `net.c` (Wi-Fi and updates), `portal.c` (Wi-Fi setup), `feed.c` (data) |
 | `dev/` | Demo server, its in-browser store and the screenshot script |
 | `tests/` | Playwright tests |
 
@@ -127,6 +153,7 @@ firebase deploy
 
 - **Per-user isolation**: `firestore.rules` restricts reads and writes to the signed-in owner (`request.auth.uid == uid` with verified email), except for shared pages and images.
 - **Shared pages**: **Page actions (⋯) → Share** copies a link holding a secret token. Opening it while signed in adds that account to the page's `members`, who can edit everything on it. Only the owner can delete it. Calendar day notes stay private. When several people edit at once, everyone's changes are kept, down to words typed on the same line. Any signed-in user who knows an image's random ID can load that image.
+- **Desk display**: Only if you connect one, a copy of your dated lines from about the last month to three months ahead, overdue tasks, habits, the page you picked and your city's coordinates can be read by anyone who knows the display's random 128-bit code. The display cannot change anything and never gets your sign-in. The browser sends the city name to Open-Meteo to find it, and the display sends its coordinates there for the forecast.
 - **Per-user limits**: The rules cap each user at 250 MB of images, using a counter in `users/{uid}/meta/usage` that every image create/delete must update in the same batch, plus 200 listed pages and 500 items per page over all its views. Images no longer used by any note are deleted the next time the app opens.
 - **Offline persistence**: Uses Firestore's multi-tab IndexedDB cache so edits remain available offline and sync automatically on reconnect.
 - **Full export**: Export your entire workspace (notes, calendar, whiteboards, and embedded images) to a single `.json` file from **Settings → Export**, and import one next to your existing pages.

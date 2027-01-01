@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Todocal display</title>
+<style>
+  :root {color-scheme:light dark}
+  body {max-width:24rem;margin:0 auto;padding:2rem 1.25rem;font:1rem/1.5 system-ui,sans-serif}
+  h1 {font-size:1.4rem}
+  label {display:block;margin:1rem 0 .25rem}
+  input,button {box-sizing:border-box;width:100%;padding:.7rem;font:inherit;border:1px solid #8a94a6;border-radius:6px}
+  button {margin-top:1.5rem;border:0;background:#3a5a8c;color:#fff;font-weight:600}
+  button:disabled {opacity:.5}
+</style>
+<h1>Connect the display to Wi-Fi</h1>
+<form>
+  <label for="ssid">Network (2.4 GHz)</label>
+  <input id="ssid" list="networks" maxlength="32" autocapitalize="off" autocorrect="off" required>
+  <datalist id="networks"></datalist>
+  <label for="password">Password</label>
+  <input id="password" type="password" maxlength="63" autocomplete="off">
+  <button>Connect</button>
+</form>
+<p role="status"></p>
+<script>
+  const $ = s => document.querySelector(s), say = text => $('p').textContent = text
+  fetch('/networks').then(r => r.json()).then(names => {
+    for (const name of names) $('datalist').append(new Option('', name))
+    if (names.length) $('#ssid').placeholder = names[0]
+  }).catch(() => {})
+  $('form').onsubmit = async e => {
+    e.preventDefault()
+    $('button').disabled = true
+    say('Saving...')
+    try {
+      const r = await fetch('/save', {method: 'POST', body: JSON.stringify({ssid: $('#ssid').value, password: $('#password').value})})
+      if (!r.ok) throw 0
+      say('Saved. The display is restarting. Follow its screen from here.')
+    } catch {
+      $('button').disabled = false
+      say("That wasn't saved. A password has 8 to 63 characters, or none for an open network.")
+    }
+  }
+</script>
+</html>

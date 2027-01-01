@@ -139,6 +139,21 @@ service cloud.firestore {
           || (exists(imgPath(uid, id)) && !existsAfter(imgPath(uid, id))
               && delta == -get(imgPath(uid, id)).data.data.size());
     }
+    function pairedWith(id) {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)/meta/overview).data.get(["prefs", "feed"], "") == request.auth.uid + "/" + id;
+    }
+    match /feeds/{id} {
+      allow get: if true;
+      allow create, update: if isVerified()
+        && id.matches("^[0-9a-f]{32}$")
+        && request.resource.data.keys().hasOnly(["uid", "v", "t"])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.v is string
+        && request.resource.data.v.size() <= 30000
+        && (resource == null || resource.data.uid == request.auth.uid)
+        && pairedWith(id);
+      allow delete: if isVerified() && resource.data.uid == request.auth.uid;
+    }
     match /{document=**} {
       allow read, write: if false;
     }

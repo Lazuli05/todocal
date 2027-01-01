@@ -67,7 +67,7 @@ export function web(text) {
 function isDone(block) {
   return !!(block?.closest?.('li')?.matches('.done,[data-checked=true]') || block?.querySelector('s,strike'))
 }
-function label({kind,target,date,until,time,url,name}) {
+export function label({kind,target,date,until,time,url,name}) {
   if (kind==='url') return '↗ '+(name||url.replace(http,'').replace(/\/$/,''))
   if (target) return '↗ '+(pages.find(p=>p.id===target)?.name||'Deleted page')
   if (kind==='@!') {
@@ -143,7 +143,7 @@ function scan(k,raw,p,mode,date) {
   cache.set(k,{raw,rows})
   return rows
 }
-function index() {
+export function index() {
   const out=[], current=pages.map(p=>p.name).join('\n')
   if (names!==current) cache.clear()
   names=current
