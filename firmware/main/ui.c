@@ -22,6 +22,8 @@ static const struct { uint16_t code; const char *text; } swaps[] = {
 
 static int current_day;
 
+enum { BOLD = 1, ITALIC = 2, UNDERLINE = 4, STRIKE = 8, HIGHLIGHT = 16 };
+
 static int weekday(int day)
 {
     return ((day + 4) % 7 + 7) % 7;
@@ -59,9 +61,15 @@ static const char *countdown(const char *at, char *out, size_t size)
     return *end == 1 ? end + 1 : end;
 }
 
+static unsigned sign(uint32_t code)
+{
+    return code >= 2 && code <= 6 ? 1 << (code - 2) : 0;
+}
+
 static void clean(u8g2_t *g, const char *text, char *out, size_t size)
 {
     size_t length = 0;
+    bool begun = false;
     while (*text) {
         uint32_t code;
         char away[24];
@@ -71,7 +79,7 @@ static void clean(u8g2_t *g, const char *text, char *out, size_t size)
             next = countdown(next, away, sizeof(away));
             piece = away;
             bytes = strlen(away);
-        } else if (code == '\n') {
+        } else if (code == '\n' || sign(code)) {
             bytes = 1;
         } else if (code > 0xFFFF || !u8g2_IsGlyph(g, code)) {
             piece = "";
@@ -81,31 +89,97 @@ static void clean(u8g2_t *g, const char *text, char *out, size_t size)
             bytes = strlen(piece);
         }
         if (length + bytes >= size) break;
-        if (length || *piece != ' ') {
+        if (begun || *piece != ' ') {
             memcpy(out + length, piece, bytes);
             length += bytes;
+            begun |= bytes && !sign(code);
         }
         text = next;
     }
     out[length] = 0;
 }
 
-static int text(u8g2_t *g, int x, int y, int room, const char *value)
+static void set_style(u8g2_t *g, const uint8_t *font, unsigned style)
 {
+    bool bold = style & BOLD;
+    u8g2_SetFont(g, bold && font == BODY ? BODY_BOLD : bold && font == SMALL ? SMALL_BOLD : font);
+}
+
+static void draw_slanted(u8g2_t *g, int x, int y, const char *value)
+{
+    enum { BAND = 4 };
+    for (int shift = -2; shift * BAND < u8g2_GetAscent(g); shift++) {
+        int bottom = y + 1 - (shift + 1) * BAND, top = bottom - BAND;
+        if (bottom <= 0) break;
+        u8g2_SetClipWindow(g, 0, top < 0 ? 0 : top, WIDTH, bottom > HEIGHT ? HEIGHT : bottom);
+        u8g2_DrawUTF8(g, x + shift, y, value);
+    }
+    u8g2_SetMaxClipWindow(g);
+}
+
+static int rich(u8g2_t *g, int x, int y, const char *line, unsigned *style, unsigned always, bool draw)
+{
+    const uint8_t *font = g->font;
+    char part[240];
+    int start = x;
+    while (*line) {
+        size_t length = 0;
+        int width = 0;
+        set_style(g, font, *style);
+        while (line[length] && !sign(line[length]) && length < sizeof(part) - 4) {
+            uint32_t code;
+            const char *next = decode(line + length, &code);
+            width += u8g2_GetGlyphWidth(g, code);
+            length = next - line;
+        }
+        if (!length) {
+            *style ^= sign(*line++);
+            continue;
+        }
+        if (draw) {
+            unsigned look = *style | always;
+            int ascent = u8g2_GetAscent(g);
+            memcpy(part, line, length);
+            part[length] = 0;
+            if (look & HIGHLIGHT) {
+                u8g2_DrawBox(g, x - 1, y - ascent - 1, width + 1, ascent - u8g2_GetDescent(g) + 2);
+                u8g2_SetDrawColor(g, 0);
+            }
+            if (look & ITALIC) draw_slanted(g, x, y, part);
+            else u8g2_DrawUTF8(g, x, y, part);
+            if (look & UNDERLINE) u8g2_DrawHLine(g, x, y + 2, width);
+            if (look & STRIKE) u8g2_DrawHLine(g, x, y - (ascent + 1) * 2 / 5, width);
+            if (look & HIGHLIGHT) u8g2_SetDrawColor(g, 1);
+        }
+        x += width;
+        line += length;
+    }
+    u8g2_SetFont(g, font);
+    return x - start;
+}
+
+static int measure(u8g2_t *g, const char *line)
+{
+    unsigned style = 0;
+    return rich(g, 0, 0, line, &style, 0, false);
+}
+
+static int text(u8g2_t *g, int x, int y, int room, const char *value, unsigned always)
+{
+    unsigned style = 0;
     char line[200];
     clean(g, value, line, sizeof(line) - 3);
     for (char *at = line; *at; at++) {
         if (*at == '\n') *at = ' ';
     }
-    int width = u8g2_GetUTF8Width(g, line), length = strlen(line);
+    int width = measure(g, line), length = strlen(line);
     while (width > room && length) {
         while (length && (line[--length] & 0xC0) == 0x80) {}
         while (length && line[length - 1] == ' ') length--;
         strcpy(line + length, "...");
-        width = u8g2_GetUTF8Width(g, line);
+        width = measure(g, line);
     }
-    u8g2_DrawUTF8(g, x, y, line);
-    return width;
+    return rich(g, x, y, line, &style, always, true);
 }
 
 static void centered(u8g2_t *g, int x, int width, int y, const char *value)
@@ -312,18 +386,22 @@ static int flow_end(flow_t *flow)
     return pages;
 }
 
-static const char *take_line(u8g2_t *g, const char *at, int room, char *out, size_t size)
+static const char *take_line(u8g2_t *g, const char *at, int room, char *out, size_t size, unsigned style)
 {
+    const uint8_t *font = g->font;
     const char *start = at, *space = NULL, *end;
     int width = 0;
+    set_style(g, font, style);
     while (*at && *at != '\n') {
         uint32_t code;
         const char *next = decode(at, &code);
-        width += u8g2_GetGlyphWidth(g, code);
+        if (sign(code)) set_style(g, font, style ^= sign(code));
+        else width += u8g2_GetGlyphWidth(g, code);
         if (code == ' ') space = at;
         else if (width > room || next - start >= (int)size) break;
         at = next;
     }
+    u8g2_SetFont(g, font);
     end = at;
     if (*at == '\n') {
         at++;
@@ -361,16 +439,15 @@ static void flow_text(flow_t *flow, int x, block_kind_t kind, const char *value,
     char line[240];
     bool marked = kind == BLOCK_BULLET || kind == BLOCK_OPEN || kind == BLOCK_DONE, first = true;
     int start = x + (marked ? MARK : 0);
+    unsigned style = 0;
     clean(flow->g, value, whole, sizeof(whole));
     const char *rest = whole;
     do {
-        rest = take_line(flow->g, rest, WIDTH - 8 - start, line, sizeof(line));
-        if (flow_row(flow, step)) {
-            int base = flow->y + step - 4;
-            if (marked && first) draw_mark(flow->g, x, base, kind);
-            u8g2_DrawUTF8(flow->g, start, base, line);
-            if (kind == BLOCK_DONE) u8g2_DrawHLine(flow->g, start, base - 5, u8g2_GetUTF8Width(flow->g, line));
-        }
+        rest = take_line(flow->g, rest, WIDTH - 8 - start, line, sizeof(line), style);
+        bool shown = flow_row(flow, step);
+        int base = flow->y + step - 4;
+        if (marked && first && shown) draw_mark(flow->g, x, base, kind);
+        rich(flow->g, start, base, line, &style, kind == BLOCK_DONE ? STRIKE : 0, shown);
         flow->y += step;
         first = false;
     } while (*rest);
@@ -381,7 +458,7 @@ static void flow_heading(flow_t *flow, const char *name)
     flow_gap(flow, 9);
     u8g2_SetFont(flow->g, BODY_BOLD);
     if (flow_row(flow, STEP * 2 + 4)) {
-        int width = text(flow->g, flow->left, flow->y + 13, WIDTH - flow->left - 8, name), from = flow->left + width + 8;
+        int width = text(flow->g, flow->left, flow->y + 13, WIDTH - flow->left - 8, name, 0), from = flow->left + width + 8;
         if (from < WIDTH - 8) u8g2_DrawHLine(flow->g, from, flow->y + 8, WIDTH - 8 - from);
     }
     flow->y += STEP + 4;
@@ -455,7 +532,7 @@ static int header(u8g2_t *g, const feed_t *feed, const struct tm *now, const cha
     clock_text(value, sizeof(value), feed, now);
     u8g2_SetFont(g, TITLE);
     ending(g, WIDTH - 8, 24, value);
-    text(g, 8, 24, WIDTH - 150, title);
+    text(g, 8, 24, WIDTH - 150, title, 0);
     if (offline) {
         int width = u8g2_GetUTF8Width(g, value);
         u8g2_SetFont(g, SMALL);
@@ -538,8 +615,7 @@ static void view_month(u8g2_t *g, const feed_t *feed, const struct tm *now, int 
                 const line_t *line = &feed->lines[n];
                 if (!line_on(line, day) || line->done != done) continue;
                 int base = y + 22 + row++ * ROW;
-                int width = text(g, x + 4, base, CELL - 6, line->text);
-                if (line->done) u8g2_DrawHLine(g, x + 4, base - 3, width);
+                text(g, x + 4, base, CELL - 6, line->text, line->done ? STRIKE : 0);
             }
         }
     }
@@ -563,7 +639,7 @@ static void view_habits(u8g2_t *g, const feed_t *feed, const struct tm *now, int
     for (int n = 0; n < feed->habit_count; n++, y += 19) {
         const habit_t *habit = &feed->habits[n];
         u8g2_SetFont(g, BODY);
-        text(g, 8, y + 14, LEFT - 14, habit->name);
+        text(g, 8, y + 14, LEFT - 14, habit->name, 0);
         for (int i = 0; i < DAYS; i++) {
             int x = LEFT + i * CELL + CELL / 2, center = y + 9;
             if (habit_done(feed, habit, start + i)) u8g2_DrawDisc(g, x, center, 5, U8G2_DRAW_ALL);

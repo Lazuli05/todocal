@@ -116,6 +116,18 @@ function plain(node) {
   for (const n of copy.querySelectorAll('[data-kind],[data-dt],[data-cd],.token')) n.remove()
   return copy.textContent.trim()
 }
+const styles=[['strong,b,th','\u0002'],['em,i','\u0003'],['u','\u0004'],['s,strike','\u0005'],['mark','\u0006']]
+export function styled(node) {
+  const walk=document.createTreeWalker(node,NodeFilter.SHOW_TEXT)
+  let out='', on=[]
+  while (walk.nextNode()) {
+    const {data,parentElement:parent}=walk.currentNode
+    const now=styles.filter(([tags,sign])=>parent?.closest(tags)&&(data.trim()||on.includes(sign))).map(([,sign])=>sign)
+    out+=styles.map(([,sign])=>on.includes(sign)!==now.includes(sign)?sign:'').join('')+data
+    on=now
+  }
+  return out+on.join('')
+}
 function scan(k,raw,p,mode,date) {
   if (!raw) return []
   if (cache.get(k)?.raw===raw) return cache.get(k).rows
@@ -135,7 +147,7 @@ function scan(k,raw,p,mode,date) {
       const n=tasks.indexOf(block.closest?.('li'))
       for (const chip of chips) chip.remove()
       const text=block.textContent.trim()
-      if (text) rows.push({k,p:p?.id,mode,date,id:it?.id,dates,marks,text,plain:key,nth,n,checked:n>=0&&tasks[n].dataset.checked==='true',done:isDone(block)})
+      if (text) rows.push({k,p:p?.id,mode,date,id:it?.id,dates,marks,text,rich:styled(block),plain:key,nth,n,checked:n>=0&&tasks[n].dataset.checked==='true',done:isDone(block)})
     }
   }
   if (!mode||mode==='Doc') read(raw)

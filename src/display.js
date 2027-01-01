@@ -1,4 +1,4 @@
-import { index, label } from './dates'
+import { index, label, styled } from './dates'
 import { legacy } from './editor'
 import { template } from './ui'
 import { pages } from './app'
@@ -17,6 +17,8 @@ function zone() {
   for (let ms=now;ms<now+400*24*HOUR;ms+=HOUR) if (offset(ms)!==out.at(-1)[1]) out.push([ms/1000,offset(ms)])
   return out
 }
+const SIGNS='[\u0002-\u0006]*'
+const neat=(text,size)=>[...text.replace(new RegExp('[^\\S\\n]+('+SIGNS+')[^\\S\\n]*','g'),' $1').replace(new RegExp('^('+SIGNS+')\\s+|\\s+('+SIGNS+')$','g'),'$1$2')].slice(0,size).join('')
 function agenda(now) {
   const date=today(), start=number(new Date(date.getFullYear(),date.getMonth(),1))-6, rows=[]
   let room=ROOM
@@ -25,13 +27,13 @@ function agenda(now) {
     const days=all.filter(([,b])=>b>=start)
     if (!days.length&&task&&!l.done) days.push(all.at(-1))
     if (!days.length||days.every(([a])=>a>now+AHEAD)||l.done&&pref('hideDone')==='true') continue
-    const text=[...l.text.replace(/\s+/g,' ')].slice(0,300).join('')
+    const text=neat(l.rich.replace(/\s/g,' '),300)
     rows.push({away:Math.min(...days.map(([a,b])=>a>now?a-now:b<now?now-b:0)),line:{t:text,s:(task?1:0)+(l.done?2:0),d:days.slice(0,8).flat()}})
   }
   return rows.sort((a,b)=>a.away-b.away).slice(0,200).filter(({line})=>(room-=JSON.stringify(line).length)>0).map(r=>r.line)
 }
 const TEXT=0, BULLET=4, OPEN=5, DONE=6, RULE=7
-const words=(node,size=600)=>[...node.textContent.replace(/[^\S\n]+/g,' ').trim()].slice(0,size).join('')
+const words=node=>neat(styled(node),600)
 function outline(html) {
   const root=template(legacy(html)).content, out=[], hide=pref('hideDone')==='true'
   const add=(kind,depth,text='')=>{ if (text||kind) out.push([kind,Math.min(depth,6),text]) }

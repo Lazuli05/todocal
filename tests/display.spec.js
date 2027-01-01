@@ -63,6 +63,17 @@ test('the chosen page is sent as an outline with collapsed sections closed',asyn
   await p.getByLabel('Page on the display').selectOption('Other')
   await expect.poll(async()=>(await sent()).doc).toEqual({n:'Other',b:[[0,0,'Other text']]})
 })
+test('bold, italic, underline, strikethrough and highlight reach the display',async({page:p})=>{
+  await p.evaluate(()=>{
+    const chip='<span data-kind="@" data-date="'+keyFor(today())+'" data-until="'+keyFor(today())+'"></span>'
+    Store.setDoc('planner','<h2>Plan <em>A</em></h2><p>One <strong>two <em>three</em></strong> <u>four</u> <s>five</s> <mark>six</mark></p><p><strong> </strong></p><table><tbody><tr><th><p>Head</p></th><td><p>cell</p></td></tr></tbody></table><p>Call <strong>'+chip+' <u>the bank</u></strong> now</p>')
+    return Store.flushAll()
+  })
+  await pair(p)
+  const {doc,lines}=JSON.parse((await fed(p)).v)
+  expect(doc.b.slice(0,3)).toEqual([[2,0,'Plan \u0003A\u0003'],[0,0,'One \u0002two \u0003three\u0002\u0003 \u0004four\u0004 \u0005five\u0005 \u0006six\u0006'],[0,0,'\u0002Head\u0002 | cell']])
+  expect(lines.map(l=>l.t)).toEqual(['Call \u0002\u0004the bank\u0002\u0004 now'])
+})
 test('a very long page is cut to what the rules accept',async({page:p})=>{
   await p.evaluate(()=>{
     Store.setDoc('planner',Array.from({length:900},(_,i)=>'<p>"Quoted" paragraph number '+i+' with some more words <span data-kind="@" data-date="'+keyFor(addDays(today(),i%80))+'"></span></p>').join(''))
