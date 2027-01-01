@@ -464,3 +464,35 @@ test('the phone calendar date stays on one line',async({page:p})=>{
     }
   }
 })
+for (const zoom of [0,1]) test('a click anywhere on a day types there, in '+(zoom?'Week':'Detail'),async({page:p})=>{
+  await start(p,([iso,zoom])=>{
+    Store.setPages([{id:'planner',name:'Notes',modes:['Calendar']},{id:'b',name:'Board',modes:['Doc']}])
+    Store.setPref('calendarZoom',zoom)
+    Store.setDoc('b','<p>Linked <span data-kind="@" data-date="'+iso+'"></span></p>')
+    Store.setDay(iso,'<p>First</p><p>Second</p><p>Third</p>')
+  },[iso(0),zoom])
+  const row=p.locator('article.now'), box=await row.boundingBox(), line=await row.getByText('Second').boundingBox(), linked=await row.locator('.refs li').last().boundingBox()
+  const typed=async(x,y,text)=>{
+    await p.evaluate(()=>document.activeElement.blur())
+    await p.mouse.click(x,y)
+    await p.keyboard.press('End')
+    await p.keyboard.type(text)
+  }
+  await typed(box.x+3,line.y+line.height/2,' beside')
+  await typed(box.x+box.width/2,box.y+2,' above')
+  await typed(linked.x+linked.width-3,linked.y+linked.height/2,' right')
+  await typed(box.x+3,box.y+box.height-3,' below')
+  await expect(row.locator('.ProseMirror>p')).toHaveText(['First','Second beside','Third above right below'])
+  const words=await row.getByText('Second').evaluate(n=>{
+    const range=document.createRange()
+    range.selectNodeContents(n)
+    return range.getBoundingClientRect().toJSON()
+  })
+  await p.mouse.move(words.right,words.y+words.height/2)
+  await p.mouse.down()
+  await p.mouse.move(box.x+3,words.y+words.height/2,{steps:5})
+  await p.mouse.up()
+  expect(await p.evaluate(()=>String(getSelection()))).toContain('beside')
+  await row.getByText('Linked').click()
+  await expect(p.locator('.doc')).toContainText('Linked')
+})

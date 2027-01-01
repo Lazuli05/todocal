@@ -177,7 +177,16 @@ export function calendar(body) {
     overdue(el(area,'details','refs overdue'),iso,()=>keyFor(addDays(today(),hide?[sunday?1:-2,0,0,0,0,0,-1][today().getDay()]:0)))
     references(el(area,'div','refs'),iso,iso,'cal:'+iso)
     const editor=edit(area,Store.getDay(iso),html=>Store.setDay(iso,html))
-    area.onclick=e=>{ if (e.target===area) editor.commands.focus('end') }
+    let from
+    row.addEventListener('pointerdown',e=>from=e)
+    row.onclick=e=>{
+      const {clientX:x,clientY:y,target}=e
+      if (target.closest('.ProseMirror,button,a,input,label,summary,.refs li>div')||from&&Math.hypot(x-from.clientX,y-from.clientY)>5) return
+      const {left,right,top,bottom}=editor.view.dom.getBoundingClientRect()
+      const at=y>=top&&y<=bottom&&editor.view.posAtCoords({left:clamp(x,left+1,right-1),top:y})
+      editor.view.focus()
+      editor.commands.focus(at?at.pos:'end')
+    }
   }
   function pick(date) {
     if (date) {
