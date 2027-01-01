@@ -115,7 +115,7 @@ idf.py -p COM5 flash monitor
 | `BOOT` | Next screen of a long list or page (1/3 in the corner); on the last one, back to the top and update |
 | `BOOT` held for 3 seconds | Change Wi-Fi |
 
-The app saves a copy of dated lines, habits and one page for the display in `feeds/{code}` whenever they change, and the display reads it every minute. Connecting another display replaces the first. **Settings → Desk display** disconnects it and deletes the copy, and picks which page it shows and the city for the weather. Collapsed sections of the page show only their heading, and very long pages are cut. Weather comes from [Open-Meteo](https://open-meteo.com) (CC BY 4.0); the first city is a guess from your time zone. To use your own Firebase project, set both addresses under `idf.py menuconfig` → Todocal display.
+The app saves a copy of dated lines, habits and one page for the display in `feeds/{code}` whenever they change, and the display reads it every 10 seconds. Connecting another display replaces the first. **Settings → Desk display** disconnects it and deletes the copy, and picks which page it shows and the city for the weather. Collapsed sections of the page show only their heading, and very long pages are cut. Weather comes from [Open-Meteo](https://open-meteo.com) (CC BY 4.0); the first city is a guess from your time zone. To use your own Firebase project, set both addresses under `idf.py menuconfig` → Todocal display.
 
 ---
 

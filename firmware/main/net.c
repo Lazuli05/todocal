@@ -21,8 +21,7 @@
 
 #define CONNECTED BIT0
 #define MAX_BODY (256 * 1024)
-#define PAIRED_SECONDS 60
-#define PAIRING_SECONDS 10
+#define POLL_SECONDS 10
 #define WEATHER_SECONDS 3600
 #define WEATHER_RETRY_SECONDS 600
 
@@ -217,7 +216,7 @@ static void follow(void *unused)
         online = status == 200;
         if (online) update_weather();
         free(body.data);
-        if (linked) ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS((paired && status > 0 ? PAIRED_SECONDS : PAIRING_SECONDS) * 1000));
+        if (linked) ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(POLL_SECONDS * 1000));
     }
 }
 
